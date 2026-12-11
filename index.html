@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Estás muy lejos 🌹</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- PÉTALOS SUAVES DE FONDO Y CAPA DE REACCIONES FLOTANTES -->
+  <div id="ambientPetals" class="ambient-petals" aria-hidden="true"></div>
+  <div id="fxLayer" class="fx-layer" aria-hidden="true"></div>
+
+  <!-- DEFINICIÓN SVG DE ROSAS BOTÁNICAS SUTILES -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <g id="botanical-rose">
+        <path d="M54 22 C44 14, 28 20, 30 34 C32 47, 48 52, 58 44 C69 36, 66 19, 51 16 C36 13, 21 25, 23 41 C25 57, 44 65, 62 56 C76 48, 79 28, 67 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+        <path d="M46 31 C43 27, 37 29, 38 34 C39 39, 46 40, 50 36 C53 32, 50 25, 44 25" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>
+        <path d="M48 61 C47 75, 43 88, 36 100" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        <path d="M45 75 C35 71, 26 74, 23 81 C31 84, 40 82, 45 75 Z" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"/>
+        <path d="M43 85 C53 81, 62 84, 65 91 C57 94, 48 92, 43 85 Z" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"/>
+      </g>
+      <g id="mini-rose-emblem">
+        <path d="M16 7 C12 4, 7 7, 8 12 C9 17, 15 19, 19 15 C23 12, 21 5, 15 5 C9 5, 4 10, 5 16 C6 22, 14 25, 21 21" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        <path d="M14 23 C14 28, 12 32, 10 35" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        <path d="M13 28 C9 26, 6 28, 5 30 C8 31, 11 30, 13 28 Z" fill="none" stroke="currentColor" stroke-width="1.15"/>
+      </g>
+    </defs>
+  </svg>
+
+  <!-- PANTALLA DE BIENVENIDA CON CLAVE SECRETA -->
+  <section id="lockScreen" class="lock-screen">
+    <div class="lock-card">
+      <svg class="corner-rose top-right" viewBox="0 0 100 110"><use href="#botanical-rose"></use></svg>
+      <svg class="corner-rose bottom-left" viewBox="0 0 100 110"><use href="#botanical-rose"></use></svg>
+
+      <div class="lock-rose-badge">
+        <svg width="28" height="36" viewBox="0 0 28 38"><use href="#mini-rose-emblem"></use></svg>
+      </div>
+
+      <h1 class="lock-title">Estás muy lejos</h1>
+      <p class="lock-subtitle">Nuestro espacio privado • Ingresa nuestra clave</p>
+
+      <form id="unlockForm" autocomplete="off">
+        <div class="pin-input-wrap">
+          <input
+            id="pinInput"
+            class="pin-input"
+            type="password"
+            inputmode="numeric"
+            placeholder="Clave secreta"
+            maxlength="20"
+            required
+          />
+        </div>
+
+        <label class="remember-row">
+          <input type="checkbox" id="chkRememberPin" checked />
+          <span>Recordar en mi dispositivo</span>
+        </label>
+
+        <div>
+          <button id="btnUnlock" type="submit" class="btn-rose" style="width:100%;">
+            Entrar a nuestro rincón 🌹
+          </button>
+        </div>
+
+        <div id="lockError" class="lock-error"></div>
+      </form>
+    </div>
+  </section>
+
+  <!-- APLICACIÓN DESBLOQUEADA -->
+  <main id="appShell" class="app-shell hidden">
+    <!-- BARRA SUPERIOR -->
+    <header class="app-topbar">
+      <button id="btnEditIdentity" type="button" class="identity-pill" title="Cambiar cómo aparece tu nombre al enviar mensajes o fotos">
+        <span>🌷 Escribes como:</span>
+        <strong id="currentAuthorLabel">Elegir mi nombre</strong>
+        <span style="opacity:0.6;">✎</span>
+      </button>
+
+      <div class="topbar-actions">
+        <button id="btnSyncNow" type="button" class="btn-soft" title="Sincronizar nuevos mensajes, fotos y cariños">
+          <span id="syncDot" class="sync-dot"></span>
+          <span id="syncStatusText">Sincronizado</span>
+        </button>
+        <button id="btnOpenSettings" type="button" class="btn-soft" title="Personalizar detalles">
+          ⚙️
+        </button>
+        <button id="btnLockNow" type="button" class="btn-soft" title="Cerrar con llave en este dispositivo">
+          🔒
+        </button>
+      </div>
+    </header>
+
+    <!-- TARJETA PRINCIPAL: CONTADOR DE DÍAS -->
+    <section class="hero-card">
+      <svg class="corner-rose top-right" viewBox="0 0 100 110"><use href="#botanical-rose"></use></svg>
+      <svg class="corner-rose bottom-left" viewBox="0 0 100 110"><use href="#botanical-rose"></use></svg>
+
+      <div id="heroWhisper" class="hero-whisper">Contando cada día</div>
+      <h1 id="heroTitle" class="hero-title">Estás muy lejos</h1>
+
+      <div class="rose-divider" aria-hidden="true">
+        <svg width="20" height="26" viewBox="0 0 28 38"><use href="#mini-rose-emblem"></use></svg>
+      </div>
+
+      <div class="day-counter-box">
+        <span class="day-label-top">DÍA</span>
+        <div id="dayCounterNumber" class="day-number">1</div>
+        <div id="dayStartCaption" class="day-sub-caption">Desde el 11 de diciembre de 2026</div>
+      </div>
+
+      <div id="liveClockStrip" class="live-clock-strip"></div>
+    </section>
+
+    <!-- SECCIÓN 1: INTERACCIONES Y EMOJIS -->
+    <section class="section-card">
+      <div class="section-head">
+        <h2>🌹 Enviar un cariño</h2>
+        <span id="reactionsCountBadge" class="section-badge">0 enviados</span>
+      </div>
+
+      <!-- ÚLTIMA INTERACCIÓN RECIBIDA/ENVIADA -->
+      <div id="latestReactionBanner" class="latest-reaction-banner hidden">
+        <div class="latest-reaction-left">
+          <span id="latestEmojiBig" class="latest-emoji-big">🌹</span>
+          <div>
+            <div id="latestReactionText" class="latest-reaction-text"></div>
+            <div id="latestReactionTime" class="latest-reaction-time"></div>
+          </div>
+        </div>
+        <button id="btnReplayReaction" type="button" class="btn-soft" title="Volver a ver la lluvia de emojis">
+          ✨ Ver
+        </button>
+      </div>
+
+      <!-- BOTONES RÁPIDOS DE EMOJIS -->
+      <div id="emojiGrid" class="emoji-grid">
+        <button type="button" class="emoji-btn selected" data-emoji="🌹" data-label="Una rosa para ti">
+          <span class="em-icon">🌹</span>
+          <span class="em-label">Una rosa</span>
+        </button>
+        <button type="button" class="emoji-btn" data-emoji="🥺" data-label="Me haces falta">
+          <span class="em-icon">🥺</span>
+          <span class="em-label">Me haces falta</span>
+        </button>
+        <button type="button" class="emoji-btn" data-emoji="💗" data-label="Te quiero mucho">
+          <span class="em-icon">💗</span>
+          <span class="em-label">Te quiero</span>
+        </button>
+        <button type="button" class="emoji-btn" data-emoji="🫂" data-label="Un abrazo fuerte">
+          <span class="em-icon">🫂</span>
+          <span class="em-label">Un abrazo</span>
+        </button>
+        <button type="button" class="emoji-btn" data-emoji="💋" data-label="Un besito">
+          <span class="em-icon">💋</span>
+          <span class="em-label">Un besito</span>
+        </button>
+        <button type="button" class="emoji-btn" data-emoji="✨" data-label="Pensando en ti">
+          <span class="em-icon">✨</span>
+          <span class="em-label">Pensándote</span>
+        </button>
+        <button type="button" class="emoji-btn" data-emoji="☀️" data-label="Buenos días">
+          <span class="em-icon">☀️</span>
+          <span class="em-label">Buenos días</span>
+        </button>
+        <button type="button" class="emoji-btn" data-emoji="🌙" data-label="Buenas noches">
+          <span class="em-icon">🌙</span>
+          <span class="em-label">Buenas noches</span>
+        </button>
+      </div>
+
+      <form id="reactionForm" class="custom-reaction-bar" autocomplete="off">
+        <input id="customEmojiInput" class="custom-emoji-input" type="text" value="🌹" maxlength="8" title="Puedes elegir o pegar cualquier emoji" />
+        <input id="reactionNoteInput" class="reaction-note-input" type="text" placeholder="Añade una notita corta opcional (ej. pensando en ti)..." maxlength="80" />
+        <button id="btnSendReaction" type="submit" class="btn-rose">
+          Enviar cariño
+        </button>
+      </form>
+
+      <div id="recentReactionsStrip" class="recent-reactions-strip"></div>
+    </section>
+
+    <!-- SECCIÓN 2: DEJAR MENSAJES / CARTAS -->
+    <section class="section-card">
+      <div class="section-head">
+        <h2>💌 Nuestros mensajes</h2>
+        <span id="messagesCountBadge" class="section-badge">0 mensajes</span>
+      </div>
+
+      <form id="messageForm" class="composer-box">
+        <textarea
+          id="messageTextarea"
+          class="message-textarea"
+          placeholder="Déjale un mensaje bonito para cuando entre a leerte..."
+          maxlength="2000"
+          required
+        ></textarea>
+
+        <div class="composer-footer">
+          <div id="moodPills" class="mood-pills">
+            <button type="button" class="mood-pill active" data-mood="💌 Carta">💌 Carta</button>
+            <button type="button" class="mood-pill" data-mood="🌹 Te extraño">🌹 Te extraño</button>
+            <button type="button" class="mood-pill" data-mood="💭 Pensamiento">💭 Pensamiento</button>
+            <button type="button" class="mood-pill" data-mood="🤍 Para ti">🤍 Para ti</button>
+          </div>
+          <button id="btnSendMessage" type="submit" class="btn-rose">
+            Dejar mensaje 💌
+          </button>
+        </div>
+      </form>
+
+      <div id="messagesList" class="messages-list"></div>
+    </section>
+
+    <!-- SECCIÓN 3: FOTOS Y RECUERDOS -->
+    <section class="section-card">
+      <div class="section-head">
+        <h2>📸 Nuestras fotos</h2>
+        <span id="photosCountBadge" class="section-badge">0 fotos</span>
+      </div>
+
+      <div class="photo-uploader-box">
+        <label class="btn-soft" style="cursor:pointer;padding:10px 18px;font-size:13.2px;">
+          🌷 Elegir o tomar una foto
+          <input id="photoFileInput" type="file" accept="image/*" style="display:none;" />
+        </label>
+        <p style="margin:7px 0 0;font-size:12px;color:var(--text-muted);">
+          Las fotos se comprimen suavemente y se guardan cifradas con nuestra clave para que solo nosotros las veamos.
+        </p>
+
+        <div id="photoPreviewStage" class="photo-preview-stage hidden">
+          <img id="photoPreviewImg" alt="Vista previa" />
+          <input
+            id="photoCaptionInput"
+            class="photo-caption-input"
+            type="text"
+            placeholder="Escribe un pie de foto o recuerdo..."
+            maxlength="140"
+          />
+          <div style="display:flex;gap:8px;">
+            <button id="btnUploadPhoto" type="button" class="btn-rose">Publicar foto 📸</button>
+            <button id="btnCancelPhoto" type="button" class="btn-soft">Cancelar</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="polaroidGrid" class="polaroid-grid"></div>
+    </section>
+  </main>
+
+  <!-- MODAL PARA ELEGIR NOMBRE / APODO EN ESTE DISPOSITIVO -->
+  <div id="identityModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3>🌷 ¿Cómo quieres firmar tus mensajes?</h3>
+      <p style="margin:0 0 14px;font-size:13px;color:var(--text-secondary);">
+        Este nombre o apodo se recordará en tu celular o computador cuando envíes cariños, mensajes o fotos.
+      </p>
+      <form id="identityForm">
+        <div class="field-group">
+          <label for="authorNameInput">Tu nombre o apodo</label>
+          <input id="authorNameInput" type="text" placeholder="Ej. Daniel, Tu amor..." maxlength="32" required />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn-soft" data-close-modal="identityModal">Cancelar</button>
+          <button type="submit" class="btn-rose">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL DE AJUSTES -->
+  <div id="settingsModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3>⚙️ Personalizar nuestro rincón</h3>
+      <form id="settingsForm">
+        <div class="field-group">
+          <label for="settingTitleInput">Título principal</label>
+          <input id="settingTitleInput" type="text" maxlength="60" required />
+        </div>
+        <div class="field-group">
+          <label for="settingWhisperInput">Frase pequeña arriba del título</label>
+          <input id="settingWhisperInput" type="text" maxlength="70" />
+        </div>
+        <div class="field-group">
+          <label for="settingStartDateInput">Fecha del Día 1</label>
+          <input id="settingStartDateInput" type="date" required />
+        </div>
+        <label class="remember-row" style="margin-bottom:14px;">
+          <input type="checkbox" id="chkShowPetals" checked />
+          <span>Mostrar pétalos suaves flotando en el fondo</span>
+        </label>
+
+        <details style="margin-bottom:14px;font-size:12px;color:var(--text-secondary);">
+          <summary style="cursor:pointer;font-weight:600;">🔑 Avanzado: Renovar llave de sincronización GitHub</summary>
+          <div style="margin-top:8px;">
+            <p style="margin:0 0 6px;">
+              Si algún día vence el token de GitHub, pega aquí uno nuevo (con permiso <i>Contents: Read &amp; write</i> en este repositorio) y quedará cifrado automáticamente con su clave para ambos dispositivos:
+            </p>
+            <input id="newGithubTokenInput" type="password" placeholder="Pegar nuevo token aquí..." style="width:100%;padding:7px 10px;border:1px solid var(--border-soft);border-radius:8px;" />
+          </div>
+        </details>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn-soft" data-close-modal="settingsModal">Cerrar</button>
+          <button type="submit" class="btn-rose">Guardar cambios</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX DE FOTO AMPLIADA -->
+  <div id="lightboxModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-content">
+      <img id="lightboxImg" alt="Recuerdo ampliado" />
+      <div id="lightboxCaption" class="lightbox-caption"></div>
+      <button type="button" class="btn-soft" data-close-modal="lightboxModal">Cerrar ✕</button>
+    </div>
+  </div>
+
+  <!-- NOTIFICACIONES -->
+  <div id="toastWrap" class="toast-wrap"></div>
+
+  <script src="crypto-vault.js"></script>
+  <script src="vault-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
