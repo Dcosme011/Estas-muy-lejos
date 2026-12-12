@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const LOCAL_PREFS_KEY = "estas_muy_lejos_device_v1";
+  const LOCAL_PREFS_KEY = "estas_muy_lejos_device_v2";
   const SESSION_PIN_KEY = "estas_muy_lejos_pin_session_v1";
   const STATE_PATH = "vault/state.json";
   const POLL_INTERVAL_MS = 15000;
@@ -10,6 +10,9 @@
     title: "Estás muy lejos",
     whisper: "Contando cada día",
     startDate: "2026-12-11", // Hoy = Día 1
+    profiles: [],
+    deletedProfiles: [],
+    driveWebhookUrl: "",
     reactions: [],
     messages: [],
     photos: [],
@@ -315,6 +318,20 @@
       ...(Array.isArray(remoteSt.deletedIds) ? remoteSt.deletedIds : [])
     ]);
 
+    const deletedProfSet = new Set([
+      ...(Array.isArray(localSt.deletedProfiles) ? localSt.deletedProfiles : []),
+      ...(Array.isArray(remoteSt.deletedProfiles) ? remoteSt.deletedProfiles : [])
+    ]);
+
+    const profMap = new Map();
+    for (const pName of [...(remoteSt.profiles || []), ...(localSt.profiles || [])]) {
+      const clean = String(pName || "").trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (deletedProfSet.has(key)) continue;
+      if (!profMap.has(key)) profMap.set(key, clean);
+    }
+
     function mergeById(arrA, arrB) {
       const map = new Map();
       for (const item of [...(arrA || []), ...(arrB || [])]) {
@@ -323,11 +340,12 @@
         if (!prev) {
           map.set(item.id, item);
         } else {
-          // Conservar el mayor número de corazones
+          // Conservar el mayor número de corazones y estado de respaldo en Drive
           map.set(item.id, {
             ...prev,
             ...item,
-            hearts: Math.max(prev.hearts || 0, item.hearts || 0)
+            hearts: Math.max(prev.hearts || 0, item.hearts || 0),
+            driveBackedUp: Boolean(prev.driveBackedUp || item.driveBackedUp)
           });
         }
       }
@@ -340,6 +358,9 @@
       title: remoteSt.title || localSt.title || DEFAULT_SHARED_STATE.title,
       whisper: remoteSt.whisper ?? localSt.whisper ?? DEFAULT_SHARED_STATE.whisper,
       startDate: remoteSt.startDate || localSt.startDate || DEFAULT_SHARED_STATE.startDate,
+      profiles: Array.from(profMap.values()),
+      deletedProfiles: Array.from(deletedProfSet).slice(-100),
+      driveWebhookUrl: remoteSt.driveWebhookUrl ?? localSt.driveWebhookUrl ?? "",
       reactions: mergeById(localSt.reactions, remoteSt.reactions).slice(0, 60),
       messages: mergeById(localSt.messages, remoteSt.messages),
       photos: mergeById(localSt.photos, remoteSt.photos),
@@ -435,16 +456,146 @@
     return false;
   }
 
-  // --- GARANTIZAR NOMBRE DEL AUTOR ANTES DE PUBLICAR ---
+  // --- PERFILES SINCRONIZADOS Y SELECCIÓN RÁPIDA ---
+  function renderSavedProfilesPicker() {
+    const sec = document.getElementById("savedProfilesSection");
+    const listEl = document.getElementById("savedProfilesList");
+    if (!sec || !listEl) return;
+    const profiles = app.shared.profiles || [];
+    if (profiles.length === 0) {
+      sec.classList.add("hidden");
+      listEl.innerHTML = "";
+      return;
+    }
+    sec.classList.remove("hidden");
+    listEl.innerHTML = profiles
+      .map((name) => {
+        const isCurrent = app.device.authorName && app.device.authorName.toLowerCase() === name.toLowerCase();
+        return `
+          <div class="profile-select-chip ${isCurrent ? "active" : ""}" data-pick-profile="${escapeHtml(name)}">
+            <span>🌷 ${escapeHtml(name)}</span>
+            <button type="button" class="profile-chip-del" data-del-profile="${escapeHtml(name)}" title="Quitar perfil">✕</button>
+          </div>`;
+      })
+      .join("");
+  }
+
+  function openIdentityModal(pendingCallback) {
+    app.pendingActionAfterIdentity = pendingCallback || null;
+    renderSavedProfilesPicker();
+    document.getElementById("authorNameInput").value = "";
+    document.getElementById("identityModal").classList.remove("hidden");
+    if ((app.shared.profiles || []).length === 0) {
+      setTimeout(() => document.getElementById("authorNameInput").focus(), 60);
+    }
+  }
+
+  function selectProfileName(name, isBrandNew) {
+    const clean = String(name || "").trim();
+    if (!clean) return;
+    app.device.authorName = clean;
+    saveDevicePrefs();
+    document.getElementById("identityModal").classList.add("hidden");
+    renderHeroAndIdentity();
+
+    const exists = (app.shared.profiles || []).some((p) => p.toLowerCase() === clean.toLowerCase());
+    if (isBrandNew || !exists) {
+      mutateSharedState((st) => {
+        const low = clean.toLowerCase();
+        st.deletedProfiles = (st.deletedProfiles || []).filter((x) => x !== low);
+        const cur = st.profiles || [];
+        if (!cur.some((p) => p.toLowerCase() === low)) {
+          st.profiles = [...cur, clean];
+        }
+        return st;
+      }, `Guardar perfil ${clean}`);
+    }
+
+    if (app.pendingActionAfterIdentity) {
+      const fn = app.pendingActionAfterIdentity;
+      app.pendingActionAfterIdentity = null;
+      fn(clean);
+    }
+  }
+
   function requireAuthor(callback) {
     if (app.device.authorName && app.device.authorName.trim().length > 0) {
       callback(app.device.authorName.trim());
       return;
     }
-    app.pendingActionAfterIdentity = callback;
-    document.getElementById("authorNameInput").value = "";
-    document.getElementById("identityModal").classList.remove("hidden");
-    setTimeout(() => document.getElementById("authorNameInput").focus(), 60);
+    openIdentityModal(callback);
+  }
+
+  // --- COPIA DE SEGURIDAD EN GOOGLE DRIVE ---
+  function buildDriveAppsScriptCode() {
+    const secretPin = app.pin || "291126";
+    return [
+      'const FOLDER_NAME = "Estás muy lejos - Foticos";',
+      `const SECRET_PIN = "${secretPin}";`,
+      "",
+      "// 1. Pulsa ▶ Ejecutar una vez en esta función para autorizar tu Google Drive",
+      "function autorizarPermisosDrive() {",
+      "  const it = DriveApp.getFoldersByName(FOLDER_NAME);",
+      "  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);",
+      '  Logger.log("Carpeta lista: " + folder.getUrl());',
+      "}",
+      "",
+      "function doPost(e) {",
+      "  try {",
+      "    const body = JSON.parse(e.postData.contents);",
+      "    if (String(body.secret) !== SECRET_PIN) {",
+      '      return jsonResponse({ ok: false, error: "Clave no autorizada" });',
+      "    }",
+      "    const it = DriveApp.getFoldersByName(FOLDER_NAME);",
+      "    const folder = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);",
+      "    if (body.testOnly) return jsonResponse({ ok: true, folderName: FOLDER_NAME });",
+      "    if (body.photoId) {",
+      "      const ex = folder.searchFiles(\"title contains '\" + body.photoId + \"'\");",
+      "      if (ex.hasNext()) return jsonResponse({ ok: true, alreadyExisted: true });",
+      "    }",
+      '    const rawB64 = String(body.dataUrl || "").replace(/^data:image\\/\\w+;base64,/, "");',
+      "    const bytes = Utilities.base64Decode(rawB64);",
+      "    const datePart = String(body.createdAt || new Date().toISOString()).slice(0, 10);",
+      '    const cleanAuthor = String(body.author || "Foto").replace(/[^\\w\\sáéíóúñÁÉÍÓÚÑ-]/g, "").trim() || "Foto";',
+      '    const fileName = datePart + "_" + cleanAuthor + "_" + (body.photoId || Date.now()) + ".jpg";',
+      '    const blob = Utilities.newBlob(bytes, "image/jpeg", fileName);',
+      "    const file = folder.createFile(blob);",
+      '    if (body.caption) file.setDescription(body.caption + " — subida por " + (body.author || ""));',
+      "    return jsonResponse({ ok: true, fileId: file.getId() });",
+      "  } catch (err) {",
+      "    return jsonResponse({ ok: false, error: String(err) });",
+      "  }",
+      "}",
+      "",
+      "function jsonResponse(obj) {",
+      "  return ContentService.createTextOutput(JSON.stringify(obj))",
+      "    .setMimeType(ContentService.MimeType.JSON);",
+      "}"
+    ].join("\n");
+  }
+
+  async function backupSinglePhotoToDrive(meta, dataUrl, webhookOverride) {
+    const url = String(webhookOverride || app.shared.driveWebhookUrl || "").trim();
+    if (!url || !dataUrl) return false;
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          secret: app.pin,
+          photoId: meta.id,
+          dataUrl,
+          caption: meta.caption || "",
+          author: meta.author || "",
+          createdAt: meta.createdAt
+        })
+      });
+      if (!res.ok) return false;
+      const out = await res.json().catch(() => ({ ok: true }));
+      return Boolean(out && out.ok !== false);
+    } catch (_e) {
+      return false;
+    }
   }
 
   // --- RENDERIZADO DE TODA LA INTERFAZ ---
@@ -536,9 +687,6 @@
           </div>
           <div class="letter-body">${escapeHtml(m.text)}</div>
           <div class="letter-footer">
-            <button type="button" class="heart-btn" data-heart-msg="${escapeHtml(m.id)}" title="Enviar amor a este mensaje">
-              💗 <span>${m.hearts || 0}</span>
-            </button>
             <button type="button" class="delete-link" data-del-msg="${escapeHtml(m.id)}" title="Borrar mensaje">
               Eliminar
             </button>
@@ -589,11 +737,9 @@
           ${p.caption ? `<div class="polaroid-caption">“${escapeHtml(p.caption)}”</div>` : ""}
           <div class="polaroid-meta">
             <span>${escapeHtml(p.author)} • ${escapeHtml(formatRelativeOrDate(p.createdAt))}</span>
+            ${p.driveBackedUp ? `<span title="Copia guardada en Google Drive">☁️</span>` : ""}
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <button type="button" class="heart-btn" data-heart-photo="${escapeHtml(p.id)}">
-              💗 <span>${p.hearts || 0}</span>
-            </button>
+          <div style="display:flex;justify-content:flex-end;align-items:center;">
             <button type="button" class="delete-link" data-del-photo="${escapeHtml(p.id)}">Eliminar</button>
           </div>
         </div>`
@@ -730,27 +876,42 @@
       if (!document.hidden && app.unlocked) fetchRemoteState(true);
     });
 
-    // Cambiar nombre / apodo
+    // Cambiar o elegir perfil guardado
     document.getElementById("btnEditIdentity").addEventListener("click", () => {
-      app.pendingActionAfterIdentity = null;
-      document.getElementById("authorNameInput").value = app.device.authorName || "";
-      document.getElementById("identityModal").classList.remove("hidden");
-      setTimeout(() => document.getElementById("authorNameInput").focus(), 60);
+      openIdentityModal(null);
+    });
+
+    document.getElementById("savedProfilesList").addEventListener("click", async (e) => {
+      const delBtn = e.target.closest("[data-del-profile]");
+      if (delBtn) {
+        e.stopPropagation();
+        const nameToDel = delBtn.dataset.delProfile;
+        if (!confirm(`¿Quitar el perfil "${nameToDel}" de la lista?`)) return;
+        if (app.device.authorName && app.device.authorName.toLowerCase() === nameToDel.toLowerCase()) {
+          app.device.authorName = "";
+          saveDevicePrefs();
+        }
+        await mutateSharedState((st) => {
+          const low = nameToDel.toLowerCase();
+          st.profiles = (st.profiles || []).filter((p) => p.toLowerCase() !== low);
+          st.deletedProfiles = [...(st.deletedProfiles || []), low];
+          return st;
+        }, `Eliminar perfil ${nameToDel}`);
+        renderSavedProfilesPicker();
+        return;
+      }
+
+      const chip = e.target.closest("[data-pick-profile]");
+      if (chip) {
+        selectProfileName(chip.dataset.pickProfile, false);
+      }
     });
 
     document.getElementById("identityForm").addEventListener("submit", (e) => {
       e.preventDefault();
       const val = document.getElementById("authorNameInput").value.trim();
       if (!val) return;
-      app.device.authorName = val;
-      saveDevicePrefs();
-      document.getElementById("identityModal").classList.add("hidden");
-      renderHeroAndIdentity();
-      if (app.pendingActionAfterIdentity) {
-        const fn = app.pendingActionAfterIdentity;
-        app.pendingActionAfterIdentity = null;
-        fn(val);
-      }
+      selectProfileName(val, true);
     });
 
     // Selección de emoji rápido
@@ -844,20 +1005,8 @@
       });
     });
 
-    // Corazones y eliminar en mensajes
+    // Eliminar mensajes
     document.getElementById("messagesList").addEventListener("click", async (e) => {
-      const heartBtn = e.target.closest("[data-heart-msg]");
-      if (heartBtn) {
-        const id = heartBtn.dataset.heartMsg;
-        launchEmojiBurst("💗");
-        await mutateSharedState((st) => {
-          const target = (st.messages || []).find((m) => m.id === id);
-          if (target) target.hearts = (target.hearts || 0) + 1;
-          return st;
-        }, "Reacción a mensaje");
-        return;
-      }
-
       const delBtn = e.target.closest("[data-del-msg]");
       if (delBtn) {
         const id = delBtn.dataset.delMsg;
@@ -911,14 +1060,22 @@
           await githubPutFile(filePath, JSON.stringify(encPhoto), "Subir foto cifrada");
           await setCachedPhoto(photoId, app.pendingPhotoDataUrl);
 
+          const rawPhotoForDrive = app.pendingPhotoDataUrl;
           const meta = {
             id: photoId,
             filePath,
             caption,
             author,
             hearts: 0,
+            driveBackedUp: false,
             createdAt: new Date().toISOString()
           };
+
+          // Si Google Drive está conectado, enviar copia automática en paralelo
+          if (app.shared.driveWebhookUrl) {
+            const backed = await backupSinglePhotoToDrive(meta, rawPhotoForDrive);
+            if (backed) meta.driveBackedUp = true;
+          }
 
           const ok = await mutateSharedState((st) => {
             st.photos = [meta, ...(st.photos || [])];
@@ -930,7 +1087,11 @@
             document.getElementById("photoCaptionInput").value = "";
             document.getElementById("photoPreviewStage").classList.add("hidden");
             launchEmojiBurst("📸");
-            showToast("Foto publicada en nuestro álbum 📸");
+            showToast(
+              meta.driveBackedUp
+                ? "Foto publicada y respaldada en Google Drive ☁️"
+                : "Foto publicada en nuestro álbum 📸"
+            );
           }
         } catch (_err) {
           showToast("No se pudo subir la foto. Intenta nuevamente.");
@@ -955,18 +1116,6 @@
         return;
       }
 
-      const heartBtn = e.target.closest("[data-heart-photo]");
-      if (heartBtn) {
-        const id = heartBtn.dataset.heartPhoto;
-        launchEmojiBurst("💗");
-        await mutateSharedState((st) => {
-          const target = (st.photos || []).find((p) => p.id === id);
-          if (target) target.hearts = (target.hearts || 0) + 1;
-          return st;
-        }, "Corazón en foto");
-        return;
-      }
-
       const delBtn = e.target.closest("[data-del-photo]");
       if (delBtn) {
         const id = delBtn.dataset.delPhoto;
@@ -986,14 +1135,119 @@
       }
     });
 
-    // Ajustes
+    document.getElementById("btnClearTestData").addEventListener("click", async (e) => {
+      if (!confirm("Se borrarán todos los perfiles guardados y las reacciones enviadas en todos los dispositivos. Los mensajes y las fotos se conservarán. ¿Continuar?")) return;
+
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      const cleared = await mutateSharedState((st) => {
+        const profileTombstones = (st.profiles || []).map((name) => String(name).toLowerCase());
+        const reactionTombstones = (st.reactions || []).map((reaction) => reaction.id).filter(Boolean);
+
+        st.profiles = [];
+        st.deletedProfiles = Array.from(new Set([...(st.deletedProfiles || []), ...profileTombstones])).slice(-100);
+        st.reactions = [];
+        st.deletedIds = Array.from(new Set([...(st.deletedIds || []), ...reactionTombstones])).slice(-250);
+        return st;
+      }, "Limpiar perfiles y reacciones de prueba");
+
+      if (cleared) {
+        app.device.authorName = "";
+        saveDevicePrefs();
+        renderHeroAndIdentity();
+        showToast("Perfiles y reacciones de prueba eliminados");
+      }
+      btn.disabled = false;
+    });
+
+    function refreshDriveBadge(urlVal) {
+      const badge = document.getElementById("driveStatusBadge");
+      if (!badge) return;
+      const hasUrl = Boolean(String(urlVal || "").trim());
+      badge.textContent = hasUrl ? "☁️ Conectado" : "Sin conectar";
+    }
+
+    // Ajustes y Google Drive
     document.getElementById("btnOpenSettings").addEventListener("click", () => {
       document.getElementById("settingTitleInput").value = app.shared.title || "Estás muy lejos";
       document.getElementById("settingWhisperInput").value = app.shared.whisper || "";
       document.getElementById("settingStartDateInput").value = app.shared.startDate || "2026-12-11";
       document.getElementById("chkShowPetals").checked = app.device.showPetals;
+      document.getElementById("driveWebhookInput").value = app.shared.driveWebhookUrl || "";
+      refreshDriveBadge(app.shared.driveWebhookUrl);
       document.getElementById("newGithubTokenInput").value = "";
       document.getElementById("settingsModal").classList.remove("hidden");
+    });
+
+    document.getElementById("btnCopyDriveScript").addEventListener("click", async () => {
+      const code = buildDriveAppsScriptCode();
+      try {
+        await navigator.clipboard.writeText(code);
+        showToast("Código copiado ✓ Pégalo en script.google.com");
+      } catch (_e) {
+        prompt("Copia este código para Google Apps Script:", code);
+      }
+    });
+
+    document.getElementById("btnSyncDriveNow").addEventListener("click", async () => {
+      const url = document.getElementById("driveWebhookInput").value.trim();
+      if (!url) {
+        showToast("Pega primero el enlace /exec de tu Google Apps Script.");
+        return;
+      }
+      const btn = document.getElementById("btnSyncDriveNow");
+      btn.disabled = true;
+      btn.textContent = "⏳ Conectando con Drive...";
+      try {
+        // Probar conexión
+        const testRes = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ secret: app.pin, testOnly: true })
+        });
+        const testJson = await testRes.json();
+        if (!testJson || testJson.ok === false) {
+          throw new Error(testJson?.error || "Respuesta inválida");
+        }
+
+        // Respaldar todas las fotos actuales que falten
+        let backedCount = 0;
+        const backedIds = new Set();
+        for (const p of app.shared.photos || []) {
+          let dataUrl = await getCachedPhoto(p.id);
+          if (!dataUrl && p.filePath) {
+            const remote = await githubGetFile(p.filePath).catch(() => null);
+            if (remote) {
+              const dec = await window.CryptoVault.decryptJson(JSON.parse(remote.text), app.keyPair);
+              dataUrl = dec?.dataUrl || null;
+              if (dataUrl) await setCachedPhoto(p.id, dataUrl);
+            }
+          }
+          if (dataUrl) {
+            const ok = await backupSinglePhotoToDrive(p, dataUrl, url);
+            if (ok) {
+              backedCount++;
+              backedIds.add(p.id);
+            }
+          }
+        }
+
+        await mutateSharedState((st) => {
+          st.driveWebhookUrl = url;
+          for (const p of st.photos || []) {
+            if (backedIds.has(p.id)) p.driveBackedUp = true;
+          }
+          return st;
+        }, "Conectar y respaldar fotos en Google Drive");
+
+        refreshDriveBadge(url);
+        showToast(`Google Drive conectado ✓ (${backedCount} foto(s) respaldadas)`);
+      } catch (_err) {
+        showToast("No se pudo conectar con Drive. Verifica que el acceso sea 'Cualquier persona'.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "☁️ Respaldar fotos actuales";
+      }
     });
 
     document.getElementById("settingsForm").addEventListener("submit", async (e) => {
@@ -1002,6 +1256,7 @@
       const newWhisper = document.getElementById("settingWhisperInput").value.trim();
       const newStart = document.getElementById("settingStartDateInput").value || "2026-12-11";
       const petals = document.getElementById("chkShowPetals").checked;
+      const newDriveUrl = document.getElementById("driveWebhookInput").value.trim();
       const newToken = document.getElementById("newGithubTokenInput").value.trim();
 
       app.device.showPetals = petals;
@@ -1033,9 +1288,11 @@
         st.title = newTitle;
         st.whisper = newWhisper;
         st.startDate = newStart;
+        st.driveWebhookUrl = newDriveUrl;
         return st;
       }, "Actualizar detalles");
 
+      refreshDriveBadge(newDriveUrl);
       document.getElementById("settingsModal").classList.add("hidden");
       showToast("Ajustes guardados 🌹");
     });

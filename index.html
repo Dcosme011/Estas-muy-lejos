@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Estás muy lejos 🌹</title>
+  <title>Estás muy lejos :( 🌹</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -42,7 +42,7 @@
         <svg width="28" height="36" viewBox="0 0 28 38"><use href="#mini-rose-emblem"></use></svg>
       </div>
 
-      <h1 class="lock-title">Estás muy lejos</h1>
+      <h1 class="lock-title">Estás muy lejos :(</h1>
       <p class="lock-subtitle">Nuestro espacio privado • Ingresa nuestra clave</p>
 
       <form id="unlockForm" autocomplete="off">
@@ -104,7 +104,7 @@
       <svg class="corner-rose bottom-left" viewBox="0 0 100 110"><use href="#botanical-rose"></use></svg>
 
       <div id="heroWhisper" class="hero-whisper">Contando cada día</div>
-      <h1 id="heroTitle" class="hero-title">Estás muy lejos</h1>
+      <h1 id="heroTitle" class="hero-title">Estás muy lejos :(</h1>
 
       <div class="rose-divider" aria-hidden="true">
         <svg width="20" height="26" viewBox="0 0 28 38"><use href="#mini-rose-emblem"></use></svg>
@@ -150,10 +150,6 @@
           <span class="em-icon">🥺</span>
           <span class="em-label">Me haces falta</span>
         </button>
-        <button type="button" class="emoji-btn" data-emoji="💗" data-label="Te quiero mucho">
-          <span class="em-icon">💗</span>
-          <span class="em-label">Te quiero</span>
-        </button>
         <button type="button" class="emoji-btn" data-emoji="🫂" data-label="Un abrazo fuerte">
           <span class="em-icon">🫂</span>
           <span class="em-label">Un abrazo</span>
@@ -190,7 +186,7 @@
     <!-- SECCIÓN 2: DEJAR MENSAJES / CARTAS -->
     <section class="section-card">
       <div class="section-head">
-        <h2>💌 Nuestros mensajes</h2>
+        <h2>💌 Mensajitos ♥</h2>
         <span id="messagesCountBadge" class="section-badge">0 mensajes</span>
       </div>
 
@@ -222,7 +218,7 @@
     <!-- SECCIÓN 3: FOTOS Y RECUERDOS -->
     <section class="section-card">
       <div class="section-head">
-        <h2>📸 Nuestras fotos</h2>
+        <h2>📸 Foticos</h2>
         <span id="photosCountBadge" class="section-badge">0 fotos</span>
       </div>
 
@@ -255,21 +251,29 @@
     </section>
   </main>
 
-  <!-- MODAL PARA ELEGIR NOMBRE / APODO EN ESTE DISPOSITIVO -->
+  <!-- MODAL PARA ELEGIR O CREAR PERFIL (SINCRONIZADO ENTRE DISPOSITIVOS) -->
   <div id="identityModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
-      <h3>🌷 ¿Cómo quieres firmar tus mensajes?</h3>
-      <p style="margin:0 0 14px;font-size:13px;color:var(--text-secondary);">
-        Este nombre o apodo se recordará en tu celular o computador cuando envíes cariños, mensajes o fotos.
+      <h3>🌷 ¿Quién eres?</h3>
+      <p style="margin:0 0 12px;font-size:13px;color:var(--text-secondary);">
+        Elige tu perfil o crea uno nuevo (quedará guardado para que puedas seleccionarlo desde cualquier celular o computador).
       </p>
+
+      <div id="savedProfilesSection" class="profiles-picker-section hidden">
+        <label style="display:block;font-size:12px;font-weight:600;color:var(--text-secondary);">
+          Perfiles creados (toca el tuyo):
+        </label>
+        <div id="savedProfilesList" class="profiles-chips-wrap"></div>
+      </div>
+
       <form id="identityForm">
         <div class="field-group">
-          <label for="authorNameInput">Tu nombre o apodo</label>
-          <input id="authorNameInput" type="text" placeholder="Ej. Daniel, Tu amor..." maxlength="32" required />
+          <label for="authorNameInput">Crear nuevo nombre o apodo</label>
+          <input id="authorNameInput" type="text" placeholder="" maxlength="32" required />
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button type="button" class="btn-soft" data-close-modal="identityModal">Cancelar</button>
-          <button type="submit" class="btn-rose">Guardar</button>
+          <button type="submit" class="btn-rose">Crear y usar</button>
         </div>
       </form>
     </div>
@@ -297,6 +301,33 @@
           <span>Mostrar pétalos suaves flotando en el fondo</span>
         </label>
 
+        <div class="drive-status-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+            <strong style="color:var(--text-main);font-size:13px;">☁️ Copia de seguridad en Google Drive</strong>
+            <span id="driveStatusBadge" class="section-badge">Sin conectar</span>
+          </div>
+          <p style="margin:0 0 8px;line-height:1.4;">
+            Guarda automáticamente una copia en tu carpeta de Google Drive cada vez que cualquiera de los dos suba una foto.
+          </p>
+          <div class="field-group" style="margin-bottom:8px;">
+            <label for="driveWebhookInput">Enlace de tu Google Apps Script (Web App URL)</label>
+            <input id="driveWebhookInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:6px;">
+            <button id="btnCopyDriveScript" type="button" class="btn-soft">📋 Copiar código para Drive</button>
+            <button id="btnSyncDriveNow" type="button" class="btn-soft">☁️ Respaldar fotos actuales</button>
+          </div>
+          <details style="font-size:11.5px;margin-top:6px;">
+            <summary style="cursor:pointer;font-weight:600;color:var(--rose-deep);">¿Cómo conectarlo a tu Google Drive en 1 minuto?</summary>
+            <ol style="margin:6px 0 0;padding-left:18px;line-height:1.45;">
+              <li>Toca <b>📋 Copiar código para Drive</b> arriba y entra a <a href="https://script.google.com" target="_blank" rel="noopener">script.google.com</a> → <b>Nuevo proyecto</b>.</li>
+              <li>Borra lo que haya, pega el código copiado, guarda (💾) y pulsa <b>▶ Ejecutar</b> una vez para darle permiso a tu Google Drive.</li>
+              <li>Arriba a la derecha pulsa <b>Implementar → Nueva implementación → Tipo: Aplicación web</b>.</li>
+              <li>En <i>Ejecutar como</i> deja <b>Yo</b>, en <i>Quién tiene acceso</i> elige <b>Cualquier persona</b>, pulsa Implementar y pega aquí el enlace terminado en <code>/exec</code>.</li>
+            </ol>
+          </details>
+        </div>
+
         <details style="margin-bottom:14px;font-size:12px;color:var(--text-secondary);">
           <summary style="cursor:pointer;font-weight:600;">🔑 Avanzado: Renovar llave de sincronización GitHub</summary>
           <div style="margin-top:8px;">
@@ -306,6 +337,15 @@
             <input id="newGithubTokenInput" type="password" placeholder="Pegar nuevo token aquí..." style="width:100%;padding:7px 10px;border:1px solid var(--border-soft);border-radius:8px;" />
           </div>
         </details>
+
+        <div style="margin-bottom:14px;">
+          <button id="btnClearTestData" type="button" class="btn-soft">
+            Limpiar perfiles y reacciones de prueba
+          </button>
+          <p style="margin:6px 0 0;font-size:11.5px;color:var(--text-muted);">
+            Se borrarán de todos los dispositivos los perfiles guardados y los cariños enviados. No se borrarán mensajes ni fotos.
+          </p>
+        </div>
 
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button type="button" class="btn-soft" data-close-modal="settingsModal">Cerrar</button>
