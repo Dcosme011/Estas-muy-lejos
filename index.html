@@ -301,33 +301,6 @@
           <span>Mostrar pétalos suaves flotando en el fondo</span>
         </label>
 
-        <div class="drive-status-box">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-            <strong style="color:var(--text-main);font-size:13px;">☁️ Copia de seguridad en Google Drive</strong>
-            <span id="driveStatusBadge" class="section-badge">Sin conectar</span>
-          </div>
-          <p style="margin:0 0 8px;line-height:1.4;">
-            Guarda automáticamente una copia en tu carpeta de Google Drive cada vez que cualquiera de los dos suba una foto.
-          </p>
-          <div class="field-group" style="margin-bottom:8px;">
-            <label for="driveWebhookInput">Enlace de tu Google Apps Script (Web App URL)</label>
-            <input id="driveWebhookInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
-          </div>
-          <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:6px;">
-            <button id="btnCopyDriveScript" type="button" class="btn-soft">📋 Copiar código para Drive</button>
-            <button id="btnSyncDriveNow" type="button" class="btn-soft">☁️ Respaldar fotos actuales</button>
-          </div>
-          <details style="font-size:11.5px;margin-top:6px;">
-            <summary style="cursor:pointer;font-weight:600;color:var(--rose-deep);">¿Cómo conectarlo a tu Google Drive en 1 minuto?</summary>
-            <ol style="margin:6px 0 0;padding-left:18px;line-height:1.45;">
-              <li>Toca <b>📋 Copiar código para Drive</b> arriba y entra a <a href="https://script.google.com" target="_blank" rel="noopener">script.google.com</a> → <b>Nuevo proyecto</b>.</li>
-              <li>Borra lo que haya, pega el código copiado, guarda (💾) y pulsa <b>▶ Ejecutar</b> una vez para darle permiso a tu Google Drive.</li>
-              <li>Arriba a la derecha pulsa <b>Implementar → Nueva implementación → Tipo: Aplicación web</b>.</li>
-              <li>En <i>Ejecutar como</i> deja <b>Yo</b>, en <i>Quién tiene acceso</i> elige <b>Cualquier persona</b>, pulsa Implementar y pega aquí el enlace terminado en <code>/exec</code>.</li>
-            </ol>
-          </details>
-        </div>
-
         <details style="margin-bottom:14px;font-size:12px;color:var(--text-secondary);">
           <summary style="cursor:pointer;font-weight:600;">🔑 Avanzado: Renovar llave de sincronización GitHub</summary>
           <div style="margin-top:8px;">

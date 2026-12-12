@@ -829,6 +829,37 @@ textarea {
   color: #be3e5d;
 }
 
+.photo-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.photo-delete-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.photo-delete-btn:hover {
+  color: #be3e5d;
+  border-color: #e7aeba;
+  background: #fff6f8;
+}
+
 /* SECCIÓN 3: ÁLBUM POLAROID DE FOTOS */
 .photo-uploader-box {
   background: var(--surface-soft);
@@ -1102,16 +1133,6 @@ textarea {
 .profile-chip-del:hover {
   background: #be3e5d;
   color: #fff;
-}
-
-.drive-status-box {
-  background: var(--surface-soft);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-  padding: 11px 12px;
-  margin-bottom: 14px;
-  font-size: 12.2px;
-  color: var(--text-secondary);
 }
 
 /* RESPONSIVE CELULAR VERTICAL */

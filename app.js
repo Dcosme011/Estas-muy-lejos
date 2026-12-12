@@ -12,7 +12,6 @@
     startDate: "2026-12-11", // Hoy = Día 1
     profiles: [],
     deletedProfiles: [],
-    driveWebhookUrl: "",
     reactions: [],
     messages: [],
     photos: [],
@@ -191,6 +190,18 @@
     }
   }
 
+  async function deleteCachedPhoto(photoId) {
+    app.photoMemCache.delete(photoId);
+    const db = await openPhotoIdb();
+    if (!db) return;
+    try {
+      const tx = db.transaction("photos", "readwrite");
+      tx.objectStore("photos").delete(photoId);
+    } catch (_e) {
+      // La caché local puede no estar disponible en algunos dispositivos.
+    }
+  }
+
   // --- EFECTOS VISUALES: PÉTALOS Y LLUVIA DE EMOJIS ---
   function renderAmbientPetals() {
     const container = document.getElementById("ambientPetals");
@@ -298,7 +309,7 @@
   async function githubDeleteFile(path, sha, message) {
     if (!sha) return;
     const url = `https://api.github.com/repos/${app.repoCfg.owner}/${app.repoCfg.repo}/contents/${path}`;
-    await fetch(url, {
+    const res = await fetch(url, {
       method: "DELETE",
       headers: {
         ...ghHeaders(),
@@ -309,7 +320,12 @@
         sha,
         branch: app.repoCfg.branch
       })
-    }).catch(() => {});
+    });
+    if (res.status === 404) return;
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      throw new Error(`Error eliminando archivo de GitHub (${res.status}): ${errTxt}`);
+    }
   }
 
   function mergeStates(localSt, remoteSt) {
@@ -340,12 +356,10 @@
         if (!prev) {
           map.set(item.id, item);
         } else {
-          // Conservar el mayor número de corazones y estado de respaldo en Drive
           map.set(item.id, {
             ...prev,
             ...item,
-            hearts: Math.max(prev.hearts || 0, item.hearts || 0),
-            driveBackedUp: Boolean(prev.driveBackedUp || item.driveBackedUp)
+            hearts: Math.max(prev.hearts || 0, item.hearts || 0)
           });
         }
       }
@@ -360,7 +374,6 @@
       startDate: remoteSt.startDate || localSt.startDate || DEFAULT_SHARED_STATE.startDate,
       profiles: Array.from(profMap.values()),
       deletedProfiles: Array.from(deletedProfSet).slice(-100),
-      driveWebhookUrl: remoteSt.driveWebhookUrl ?? localSt.driveWebhookUrl ?? "",
       reactions: mergeById(localSt.reactions, remoteSt.reactions).slice(0, 60),
       messages: mergeById(localSt.messages, remoteSt.messages),
       photos: mergeById(localSt.photos, remoteSt.photos),
@@ -526,78 +539,6 @@
     openIdentityModal(callback);
   }
 
-  // --- COPIA DE SEGURIDAD EN GOOGLE DRIVE ---
-  function buildDriveAppsScriptCode() {
-    const secretPin = app.pin || "291126";
-    return [
-      'const FOLDER_NAME = "Estás muy lejos - Foticos";',
-      `const SECRET_PIN = "${secretPin}";`,
-      "",
-      "// 1. Pulsa ▶ Ejecutar una vez en esta función para autorizar tu Google Drive",
-      "function autorizarPermisosDrive() {",
-      "  const it = DriveApp.getFoldersByName(FOLDER_NAME);",
-      "  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);",
-      '  Logger.log("Carpeta lista: " + folder.getUrl());',
-      "}",
-      "",
-      "function doPost(e) {",
-      "  try {",
-      "    const body = JSON.parse(e.postData.contents);",
-      "    if (String(body.secret) !== SECRET_PIN) {",
-      '      return jsonResponse({ ok: false, error: "Clave no autorizada" });',
-      "    }",
-      "    const it = DriveApp.getFoldersByName(FOLDER_NAME);",
-      "    const folder = it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);",
-      "    if (body.testOnly) return jsonResponse({ ok: true, folderName: FOLDER_NAME });",
-      "    if (body.photoId) {",
-      "      const ex = folder.searchFiles(\"title contains '\" + body.photoId + \"'\");",
-      "      if (ex.hasNext()) return jsonResponse({ ok: true, alreadyExisted: true });",
-      "    }",
-      '    const rawB64 = String(body.dataUrl || "").replace(/^data:image\\/\\w+;base64,/, "");',
-      "    const bytes = Utilities.base64Decode(rawB64);",
-      "    const datePart = String(body.createdAt || new Date().toISOString()).slice(0, 10);",
-      '    const cleanAuthor = String(body.author || "Foto").replace(/[^\\w\\sáéíóúñÁÉÍÓÚÑ-]/g, "").trim() || "Foto";',
-      '    const fileName = datePart + "_" + cleanAuthor + "_" + (body.photoId || Date.now()) + ".jpg";',
-      '    const blob = Utilities.newBlob(bytes, "image/jpeg", fileName);',
-      "    const file = folder.createFile(blob);",
-      '    if (body.caption) file.setDescription(body.caption + " — subida por " + (body.author || ""));',
-      "    return jsonResponse({ ok: true, fileId: file.getId() });",
-      "  } catch (err) {",
-      "    return jsonResponse({ ok: false, error: String(err) });",
-      "  }",
-      "}",
-      "",
-      "function jsonResponse(obj) {",
-      "  return ContentService.createTextOutput(JSON.stringify(obj))",
-      "    .setMimeType(ContentService.MimeType.JSON);",
-      "}"
-    ].join("\n");
-  }
-
-  async function backupSinglePhotoToDrive(meta, dataUrl, webhookOverride) {
-    const url = String(webhookOverride || app.shared.driveWebhookUrl || "").trim();
-    if (!url || !dataUrl) return false;
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          secret: app.pin,
-          photoId: meta.id,
-          dataUrl,
-          caption: meta.caption || "",
-          author: meta.author || "",
-          createdAt: meta.createdAt
-        })
-      });
-      if (!res.ok) return false;
-      const out = await res.json().catch(() => ({ ok: true }));
-      return Boolean(out && out.ok !== false);
-    } catch (_e) {
-      return false;
-    }
-  }
-
   // --- RENDERIZADO DE TODA LA INTERFAZ ---
   function updateLiveClock() {
     const dayNum = computeDayNumber(app.shared.startDate);
@@ -737,10 +678,19 @@
           ${p.caption ? `<div class="polaroid-caption">“${escapeHtml(p.caption)}”</div>` : ""}
           <div class="polaroid-meta">
             <span>${escapeHtml(p.author)} • ${escapeHtml(formatRelativeOrDate(p.createdAt))}</span>
-            ${p.driveBackedUp ? `<span title="Copia guardada en Google Drive">☁️</span>` : ""}
           </div>
           <div style="display:flex;justify-content:flex-end;align-items:center;">
-            <button type="button" class="delete-link" data-del-photo="${escapeHtml(p.id)}">Eliminar</button>
+            <button
+              type="button"
+              class="photo-delete-btn"
+              data-del-photo="${escapeHtml(p.id)}"
+              title="Eliminar foto"
+              aria-label="Eliminar foto"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" />
+              </svg>
+            </button>
           </div>
         </div>`
       )
@@ -1060,22 +1010,14 @@
           await githubPutFile(filePath, JSON.stringify(encPhoto), "Subir foto cifrada");
           await setCachedPhoto(photoId, app.pendingPhotoDataUrl);
 
-          const rawPhotoForDrive = app.pendingPhotoDataUrl;
           const meta = {
             id: photoId,
             filePath,
             caption,
             author,
             hearts: 0,
-            driveBackedUp: false,
             createdAt: new Date().toISOString()
           };
-
-          // Si Google Drive está conectado, enviar copia automática en paralelo
-          if (app.shared.driveWebhookUrl) {
-            const backed = await backupSinglePhotoToDrive(meta, rawPhotoForDrive);
-            if (backed) meta.driveBackedUp = true;
-          }
 
           const ok = await mutateSharedState((st) => {
             st.photos = [meta, ...(st.photos || [])];
@@ -1087,11 +1029,7 @@
             document.getElementById("photoCaptionInput").value = "";
             document.getElementById("photoPreviewStage").classList.add("hidden");
             launchEmojiBurst("📸");
-            showToast(
-              meta.driveBackedUp
-                ? "Foto publicada y respaldada en Google Drive ☁️"
-                : "Foto publicada en nuestro álbum 📸"
-            );
+            showToast("Foto publicada en nuestro álbum 📸");
           }
         } catch (_err) {
           showToast("No se pudo subir la foto. Intenta nuevamente.");
@@ -1101,7 +1039,7 @@
       });
     });
 
-    // Interacciones en galería de fotos (ampliar, corazón, eliminar)
+    // Interacciones en galería de fotos (ampliar y eliminar)
     document.getElementById("polaroidGrid").addEventListener("click", async (e) => {
       const openFrame = e.target.closest("[data-open-photo]");
       if (openFrame) {
@@ -1121,17 +1059,26 @@
         const id = delBtn.dataset.delPhoto;
         if (!confirm("¿Eliminar esta foto del álbum?")) return;
         const meta = (app.shared.photos || []).find((p) => p.id === id);
-        if (meta && meta.filePath) {
-          const remotePhoto = await githubGetFile(meta.filePath).catch(() => null);
-          if (remotePhoto?.sha) {
-            await githubDeleteFile(meta.filePath, remotePhoto.sha, "Eliminar foto cifrada");
-          }
-        }
-        await mutateSharedState((st) => {
+        const removed = await mutateSharedState((st) => {
           st.photos = (st.photos || []).filter((p) => p.id !== id);
           st.deletedIds = [...(st.deletedIds || []), id];
           return st;
         }, "Quitar foto del álbum");
+        if (!removed) return;
+
+        await deleteCachedPhoto(id);
+        if (meta && meta.filePath) {
+          try {
+            const remotePhoto = await githubGetFile(meta.filePath);
+            if (remotePhoto?.sha) {
+              await githubDeleteFile(meta.filePath, remotePhoto.sha, "Eliminar foto cifrada");
+            }
+          } catch (_err) {
+            showToast("La foto se quitó del álbum, pero no se pudo borrar el archivo cifrado de GitHub.");
+            return;
+          }
+        }
+        showToast("Foto eliminada del álbum");
       }
     });
 
@@ -1160,94 +1107,14 @@
       btn.disabled = false;
     });
 
-    function refreshDriveBadge(urlVal) {
-      const badge = document.getElementById("driveStatusBadge");
-      if (!badge) return;
-      const hasUrl = Boolean(String(urlVal || "").trim());
-      badge.textContent = hasUrl ? "☁️ Conectado" : "Sin conectar";
-    }
-
-    // Ajustes y Google Drive
+    // Ajustes
     document.getElementById("btnOpenSettings").addEventListener("click", () => {
       document.getElementById("settingTitleInput").value = app.shared.title || "Estás muy lejos";
       document.getElementById("settingWhisperInput").value = app.shared.whisper || "";
       document.getElementById("settingStartDateInput").value = app.shared.startDate || "2026-12-11";
       document.getElementById("chkShowPetals").checked = app.device.showPetals;
-      document.getElementById("driveWebhookInput").value = app.shared.driveWebhookUrl || "";
-      refreshDriveBadge(app.shared.driveWebhookUrl);
       document.getElementById("newGithubTokenInput").value = "";
       document.getElementById("settingsModal").classList.remove("hidden");
-    });
-
-    document.getElementById("btnCopyDriveScript").addEventListener("click", async () => {
-      const code = buildDriveAppsScriptCode();
-      try {
-        await navigator.clipboard.writeText(code);
-        showToast("Código copiado ✓ Pégalo en script.google.com");
-      } catch (_e) {
-        prompt("Copia este código para Google Apps Script:", code);
-      }
-    });
-
-    document.getElementById("btnSyncDriveNow").addEventListener("click", async () => {
-      const url = document.getElementById("driveWebhookInput").value.trim();
-      if (!url) {
-        showToast("Pega primero el enlace /exec de tu Google Apps Script.");
-        return;
-      }
-      const btn = document.getElementById("btnSyncDriveNow");
-      btn.disabled = true;
-      btn.textContent = "⏳ Conectando con Drive...";
-      try {
-        // Probar conexión
-        const testRes = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({ secret: app.pin, testOnly: true })
-        });
-        const testJson = await testRes.json();
-        if (!testJson || testJson.ok === false) {
-          throw new Error(testJson?.error || "Respuesta inválida");
-        }
-
-        // Respaldar todas las fotos actuales que falten
-        let backedCount = 0;
-        const backedIds = new Set();
-        for (const p of app.shared.photos || []) {
-          let dataUrl = await getCachedPhoto(p.id);
-          if (!dataUrl && p.filePath) {
-            const remote = await githubGetFile(p.filePath).catch(() => null);
-            if (remote) {
-              const dec = await window.CryptoVault.decryptJson(JSON.parse(remote.text), app.keyPair);
-              dataUrl = dec?.dataUrl || null;
-              if (dataUrl) await setCachedPhoto(p.id, dataUrl);
-            }
-          }
-          if (dataUrl) {
-            const ok = await backupSinglePhotoToDrive(p, dataUrl, url);
-            if (ok) {
-              backedCount++;
-              backedIds.add(p.id);
-            }
-          }
-        }
-
-        await mutateSharedState((st) => {
-          st.driveWebhookUrl = url;
-          for (const p of st.photos || []) {
-            if (backedIds.has(p.id)) p.driveBackedUp = true;
-          }
-          return st;
-        }, "Conectar y respaldar fotos en Google Drive");
-
-        refreshDriveBadge(url);
-        showToast(`Google Drive conectado ✓ (${backedCount} foto(s) respaldadas)`);
-      } catch (_err) {
-        showToast("No se pudo conectar con Drive. Verifica que el acceso sea 'Cualquier persona'.");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "☁️ Respaldar fotos actuales";
-      }
     });
 
     document.getElementById("settingsForm").addEventListener("submit", async (e) => {
@@ -1256,7 +1123,6 @@
       const newWhisper = document.getElementById("settingWhisperInput").value.trim();
       const newStart = document.getElementById("settingStartDateInput").value || "2026-12-11";
       const petals = document.getElementById("chkShowPetals").checked;
-      const newDriveUrl = document.getElementById("driveWebhookInput").value.trim();
       const newToken = document.getElementById("newGithubTokenInput").value.trim();
 
       app.device.showPetals = petals;
@@ -1288,11 +1154,9 @@
         st.title = newTitle;
         st.whisper = newWhisper;
         st.startDate = newStart;
-        st.driveWebhookUrl = newDriveUrl;
         return st;
       }, "Actualizar detalles");
 
-      refreshDriveBadge(newDriveUrl);
       document.getElementById("settingsModal").classList.add("hidden");
       showToast("Ajustes guardados 🌹");
     });
