@@ -138,14 +138,20 @@
     } catch (_e) {}
   }
 
+  function isApkDevice(dev) {
+    const m = dev?.meta || {};
+    return Boolean(m.source === "apk" || m.isApk === true || /apk|app android/i.test(String(m.browser || "")));
+  }
+
   function getDeviceLabel(dev) {
     if (!dev) return "Dispositivo";
     const alias = panel.aliases[dev.id];
     const meta = dev.meta || {};
-    const base = `${meta.deviceType || "Equipo"} ${meta.os || ""}`.trim();
+    const base = meta.model ? String(meta.model).trim() : `${meta.deviceType || "Equipo"} ${meta.os || ""}`.trim();
+    const apkSuffix = isApkDevice(dev) ? " • APK" : "";
     if (alias) return alias;
-    if (dev.authorName) return `${dev.authorName} (${base})`;
-    return `${base} • ${meta.browser || ""}`.trim();
+    if (dev.authorName) return `${dev.authorName} (${base}${apkSuffix})`;
+    return `${base}${meta.browser ? ` • ${meta.browser}` : ""}`.trim();
   }
 
   // --- GITHUB API (SOLO LECTURA DE TELEMETRÍA Y ESTADO) ---
@@ -475,7 +481,7 @@
     container.innerHTML =
       renderGroup("Tipo de dispositivo", countGroup((d) => d.meta?.deviceType)) +
       renderGroup("Sistema operativo", countGroup((d) => d.meta?.os)) +
-      renderGroup("Navegador / App", countGroup((d) => d.meta?.browser));
+      renderGroup("Navegador / App", countGroup((d) => d.meta?.browser || (isApkDevice(d) ? "App Android (APK)" : "Desconocido")));
   }
 
   function renderDevices(devicesList) {
@@ -493,14 +499,18 @@
         const online = isDeviceOnline(d);
         const m = d.meta || {};
         const act = d.actions || {};
+        const isApk = isApkDevice(d);
         const icon = m.deviceType === "Celular" ? "📱" : m.deviceType === "Tablet" ? "📲" : "💻";
         const alias = panel.aliases[d.id] || "";
+        const osLabel = [m.os || "SO ?", m.osVersion || ""].filter(Boolean).join(" ").trim();
+        const clientLabel = m.browser || (isApk ? "App Android (APK)" : "Navegador ?");
         return `
           <article class="device-card ${online ? "is-online" : ""}">
             <div class="device-top">
               <div class="device-name-wrap">
                 <div class="device-title">
                   <span>${icon} ${escapeHtml(getDeviceLabel(d))}</span>
+                  ${isApk ? '<span class="apk-badge">📲 APK</span>' : ""}
                   <button type="button" class="alias-btn" data-edit-alias="${escapeHtml(d.id)}">
                     ${alias ? "✎ Etiqueta" : "+ Etiquetar"}
                   </button>
@@ -515,10 +525,12 @@
             </div>
 
             <div class="meta-chips">
-              <span class="meta-chip">${escapeHtml(m.os || "SO ?")}</span>
-              <span class="meta-chip">${escapeHtml(m.browser || "Navegador ?")}</span>
-              <span class="meta-chip">Pantalla ${escapeHtml(m.screen || "?")} (${escapeHtml(m.orientation || "")})</span>
-              <span class="meta-chip">Ventana ${escapeHtml(m.viewport || "?")}</span>
+              <span class="meta-chip">${escapeHtml(osLabel)}</span>
+              <span class="meta-chip">${escapeHtml(clientLabel)}</span>
+              ${m.model ? `<span class="meta-chip">Modelo: ${escapeHtml(m.model)}</span>` : ""}
+              ${m.appVersion ? `<span class="meta-chip">App v${escapeHtml(m.appVersion)}</span>` : ""}
+              ${m.screen ? `<span class="meta-chip">Pantalla ${escapeHtml(m.screen)}${m.orientation ? ` (${escapeHtml(m.orientation)})` : ""}</span>` : ""}
+              ${m.viewport ? `<span class="meta-chip">Ventana ${escapeHtml(m.viewport)}</span>` : ""}
               ${m.timezone ? `<span class="meta-chip">${escapeHtml(m.timezone)}</span>` : ""}
               ${m.connection ? `<span class="meta-chip">Red: ${escapeHtml(m.connection)}</span>` : ""}
               <span class="meta-chip">PIN recordado: ${m.rememberedPin ? "Sí" : "No"}</span>
