@@ -8,6 +8,9 @@
   const STATE_PATH = "vault/state.json";
   const ONLINE_WINDOW_MS = 150 * 1000; // 2.5 minutos
   const REFRESH_INTERVAL_MS = 20000;
+  const FETCH_TIMEOUT_MS = 10000;
+  const PUT_TIMEOUT_MS = 15000;
+  const FAST_RETRY_MS = 5000;
 
   const panel = {
     unlocked: false,
@@ -18,8 +21,39 @@
     telemetry: { v: 1, totalVisits: 0, devices: {}, dailyStats: {}, events: [] },
     sharedState: null,
     aliases: {},
-    refreshTimer: null
+    refreshTimer: null,
+    isRefreshing: false,
+    hasLoadedOnce: false,
+    refreshSeq: 0,
+    activeController: null,
+    retryTimer: null,
+    visibilityTimer: null
   };
+
+  function setSyncStatus(text, state) {
+    const statusEl = document.getElementById("adminSyncStatus");
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.classList.remove("is-loading", "is-ok", "is-error");
+    if (state === "loading") statusEl.classList.add("is-loading");
+    else if (state === "error") statusEl.classList.add("is-error");
+    else if (state === "ok") statusEl.classList.add("is-ok");
+  }
+
+  function renderInitialPlaceholder(message, showRetryBtn) {
+    const grid = document.getElementById("devicesGrid");
+    const tbody = document.getElementById("eventsTableBody");
+    if (grid) {
+      grid.innerHTML = `
+        <div class="empty-box" style="grid-column:1/-1;">
+          <div>${escapeHtml(message)}</div>
+          ${showRetryBtn ? `<button type="button" class="btn-ghost retry-inline-btn" data-retry-refresh="1">↻ Reintentar ahora</button>` : ""}
+        </div>`;
+    }
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-box">${escapeHtml(message)}</td></tr>`;
+    }
+  }
 
   function escapeHtml(str) {
     return String(str ?? "")
@@ -123,20 +157,79 @@
     };
   }
 
-  async function githubGetFile(path) {
+  async function fetchJsonWithTimeout(url, options, timeoutMs, externalSignal) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    let timedOut = false;
+    let timerId = null;
+    let onExternalAbort = null;
+
+    if (controller && externalSignal) {
+      if (externalSignal.aborted) {
+        const supErr = new Error("Superseded");
+        supErr.isSuperseded = true;
+        throw supErr;
+      }
+      onExternalAbort = () => controller.abort();
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+
+    if (controller && timeoutMs > 0) {
+      timerId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
+    }
+
+    try {
+      const fetchOpts = {
+        ...options,
+        cache: "no-store"
+      };
+      if (controller) fetchOpts.signal = controller.signal;
+
+      const res = await fetch(url, fetchOpts);
+      if (res.status === 404) {
+        return { status: 404, ok: false, json: null };
+      }
+      if (!res.ok) {
+        const err = new Error(`Error ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      const json = await res.json();
+      return { status: res.status, ok: true, json };
+    } catch (err) {
+      if (timedOut) {
+        const toErr = new Error("Tiempo agotado");
+        toErr.isTimeout = true;
+        throw toErr;
+      }
+      if (externalSignal && externalSignal.aborted) {
+        const supErr = new Error("Superseded");
+        supErr.isSuperseded = true;
+        throw supErr;
+      }
+      throw err;
+    } finally {
+      if (timerId !== null) clearTimeout(timerId);
+      if (externalSignal && onExternalAbort) {
+        externalSignal.removeEventListener("abort", onExternalAbort);
+      }
+    }
+  }
+
+  async function githubGetFile(path, signal) {
     const url = `https://api.github.com/repos/${panel.repoCfg.owner}/${panel.repoCfg.repo}/contents/${path}?ref=${encodeURIComponent(panel.repoCfg.branch)}&_t=${Date.now()}`;
-    const res = await fetch(url, { headers: ghHeaders() });
+    const res = await fetchJsonWithTimeout(url, { headers: ghHeaders() }, FETCH_TIMEOUT_MS, signal);
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`Error ${res.status}`);
-    const json = await res.json();
+    const json = res.json;
     let contentText = "";
     if (json.content) {
       contentText = b64ToUtf8(json.content);
     } else if (json.git_url) {
-      const blobRes = await fetch(json.git_url, { headers: ghHeaders() });
-      if (blobRes.ok) {
-        const blobJson = await blobRes.json();
-        contentText = b64ToUtf8(blobJson.content || "");
+      const blobRes = await fetchJsonWithTimeout(json.git_url, { headers: ghHeaders() }, FETCH_TIMEOUT_MS, signal);
+      if (blobRes.ok && blobRes.json) {
+        contentText = b64ToUtf8(blobRes.json.content || "");
       }
     }
     return { sha: json.sha, text: contentText };
@@ -150,29 +243,74 @@
       branch: panel.repoCfg.branch
     };
     if (sha) body.sha = sha;
-    const res = await fetch(url, {
-      method: "PUT",
-      headers: { ...ghHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    });
-    if (!res.ok) throw new Error(`Error ${res.status}`);
-    return await res.json();
+    const res = await fetchJsonWithTimeout(
+      url,
+      {
+        method: "PUT",
+        headers: { ...ghHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      },
+      PUT_TIMEOUT_MS,
+      null
+    );
+    return res.json;
   }
 
-  async function refreshAllData() {
+  function formatCurrentTimeSafe() {
+    try {
+      return new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    } catch (_e) {
+      const d = new Date();
+      return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+    }
+  }
+
+  async function refreshAllData(options = {}) {
     if (!panel.unlocked) return;
-    const statusEl = document.getElementById("adminSyncStatus");
-    statusEl.textContent = "Actualizando...";
+    const force = Boolean(options && options.force);
+
+    if (panel.isRefreshing) {
+      if (!force) return;
+      if (panel.activeController) {
+        try { panel.activeController.abort(); } catch (_e) {}
+      }
+    }
+
+    if (panel.retryTimer) {
+      clearTimeout(panel.retryTimer);
+      panel.retryTimer = null;
+    }
+
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    panel.activeController = controller;
+    const seq = ++panel.refreshSeq;
+    panel.isRefreshing = true;
+
+    setSyncStatus("Actualizando...", "loading");
+    if (!panel.hasLoadedOnce) {
+      renderInitialPlaceholder("Cargando datos cifrados...", false);
+    }
 
     try {
-      const [telFile, stFile] = await Promise.all([
-        githubGetFile(TELEMETRY_PATH),
-        githubGetFile(STATE_PATH).catch(() => null)
+      const signal = controller ? controller.signal : undefined;
+      const [telResult, stResult] = await Promise.allSettled([
+        githubGetFile(TELEMETRY_PATH, signal),
+        githubGetFile(STATE_PATH, signal)
       ]);
+
+      if (seq !== panel.refreshSeq || !panel.unlocked) return;
+
+      if (telResult.status === "rejected") {
+        throw telResult.reason;
+      }
+
+      const telFile = telResult.value;
+      const stFile = stResult.status === "fulfilled" ? stResult.value : null;
 
       if (telFile) {
         panel.telemetrySha = telFile.sha;
         const dec = await window.CryptoVault.decryptJson(JSON.parse(telFile.text), panel.keyPair);
+        if (seq !== panel.refreshSeq || !panel.unlocked) return;
         panel.telemetry = {
           v: 1,
           totalVisits: dec.totalVisits || 0,
@@ -191,11 +329,37 @@
         } catch (_e) {}
       }
 
+      if (seq !== panel.refreshSeq || !panel.unlocked) return;
+
+      panel.hasLoadedOnce = true;
       renderDashboard();
-      const nowTime = new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      statusEl.textContent = `Actualizado ${nowTime}`;
-    } catch (_err) {
-      statusEl.textContent = "Error de conexión";
+      setSyncStatus(`Actualizado ${formatCurrentTimeSafe()}`, "ok");
+    } catch (err) {
+      if (seq !== panel.refreshSeq || !panel.unlocked || (err && err.isSuperseded)) return;
+
+      let msg = "Sin conexión • Reintentando...";
+      if (err && (err.isTimeout || err.name === "AbortError")) {
+        msg = "Tiempo agotado • Reintentando...";
+      } else if (err && err.status) {
+        msg = `Error HTTP ${err.status} • Reintentando...`;
+      }
+      setSyncStatus(msg, "error");
+
+      if (!panel.hasLoadedOnce) {
+        renderInitialPlaceholder("No se pudo conectar todavía. Reintentando automáticamente...", true);
+      }
+
+      panel.retryTimer = setTimeout(() => {
+        panel.retryTimer = null;
+        if (!document.hidden && panel.unlocked) {
+          refreshAllData({ force: false });
+        }
+      }, FAST_RETRY_MS);
+    } finally {
+      if (seq === panel.refreshSeq) {
+        panel.isRefreshing = false;
+        panel.activeController = null;
+      }
     }
   }
 
@@ -449,35 +613,38 @@
     errEl.textContent = "";
     btn.disabled = true;
 
+    let keys = null;
+    let cfg = null;
     try {
-      const keys = await window.CryptoVault.deriveKeys(pinValue);
-      const cfg = await window.CryptoVault.decryptJson(window.ENCRYPTED_VAULT_CONFIG, keys);
-
-      panel.pin = String(pinValue).trim();
-      panel.keyPair = keys;
-      panel.repoCfg = cfg;
-      panel.unlocked = true;
-
-      if (remember) {
-        try { localStorage.setItem(ADMIN_PIN_STORAGE_KEY, panel.pin); } catch (_e) {}
-      } else {
-        try { localStorage.removeItem(ADMIN_PIN_STORAGE_KEY); } catch (_e) {}
-      }
-
-      document.getElementById("adminLockScreen").classList.add("hidden");
-      document.getElementById("adminShell").classList.remove("hidden");
-
-      await refreshAllData();
-
-      if (panel.refreshTimer) clearInterval(panel.refreshTimer);
-      panel.refreshTimer = setInterval(() => {
-        if (!document.hidden && panel.unlocked) refreshAllData();
-      }, REFRESH_INTERVAL_MS);
+      keys = await window.CryptoVault.deriveKeys(pinValue);
+      cfg = await window.CryptoVault.decryptJson(window.ENCRYPTED_VAULT_CONFIG, keys);
     } catch (_err) {
       errEl.textContent = "Clave incorrecta";
-    } finally {
       btn.disabled = false;
+      return;
     }
+
+    panel.pin = String(pinValue).trim();
+    panel.keyPair = keys;
+    panel.repoCfg = cfg;
+    panel.unlocked = true;
+
+    if (remember) {
+      try { localStorage.setItem(ADMIN_PIN_STORAGE_KEY, panel.pin); } catch (_e) {}
+    } else {
+      try { localStorage.removeItem(ADMIN_PIN_STORAGE_KEY); } catch (_e) {}
+    }
+
+    document.getElementById("adminLockScreen").classList.add("hidden");
+    document.getElementById("adminShell").classList.remove("hidden");
+    btn.disabled = false;
+
+    if (panel.refreshTimer) clearInterval(panel.refreshTimer);
+    panel.refreshTimer = setInterval(() => {
+      if (!document.hidden && panel.unlocked) refreshAllData({ force: false });
+    }, REFRESH_INTERVAL_MS);
+
+    refreshAllData({ force: true });
   }
 
   function bindEvents() {
@@ -493,16 +660,47 @@
       panel.unlocked = false;
       panel.keyPair = null;
       panel.repoCfg = null;
+      panel.isRefreshing = false;
+      panel.hasLoadedOnce = false;
+      panel.refreshSeq++;
+      if (panel.activeController) {
+        try { panel.activeController.abort(); } catch (_e) {}
+        panel.activeController = null;
+      }
       try { localStorage.removeItem(ADMIN_PIN_STORAGE_KEY); } catch (_e) {}
-      if (panel.refreshTimer) clearInterval(panel.refreshTimer);
+      if (panel.refreshTimer) {
+        clearInterval(panel.refreshTimer);
+        panel.refreshTimer = null;
+      }
+      if (panel.retryTimer) {
+        clearTimeout(panel.retryTimer);
+        panel.retryTimer = null;
+      }
+      if (panel.visibilityTimer) {
+        clearTimeout(panel.visibilityTimer);
+        panel.visibilityTimer = null;
+      }
       document.getElementById("adminPinInput").value = "";
       document.getElementById("adminShell").classList.add("hidden");
       document.getElementById("adminLockScreen").classList.remove("hidden");
     });
 
-    document.getElementById("btnAdminRefresh").addEventListener("click", refreshAllData);
+    document.getElementById("btnAdminRefresh").addEventListener("click", () => refreshAllData({ force: true }));
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && panel.unlocked) refreshAllData();
+      if (document.hidden || !panel.unlocked) return;
+      if (panel.visibilityTimer) clearTimeout(panel.visibilityTimer);
+      panel.visibilityTimer = setTimeout(() => {
+        panel.visibilityTimer = null;
+        if (!document.hidden && panel.unlocked) {
+          refreshAllData({ force: false });
+        }
+      }, 300);
+    });
+    window.addEventListener("online", () => {
+      if (panel.unlocked) refreshAllData({ force: true });
+    });
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted && panel.unlocked) refreshAllData({ force: true });
     });
 
     // Excluir este navegador del registro de estadísticas en la web principal
@@ -522,8 +720,13 @@
       } catch (_e) {}
     });
 
-    // Etiquetar dispositivos localmente
+    // Etiquetar dispositivos localmente o reintentar carga inicial
     document.getElementById("devicesGrid").addEventListener("click", (e) => {
+      const retryBtn = e.target.closest("[data-retry-refresh]");
+      if (retryBtn) {
+        refreshAllData({ force: true });
+        return;
+      }
       const btn = e.target.closest("[data-edit-alias]");
       if (!btn) return;
       const devId = btn.dataset.editAlias;

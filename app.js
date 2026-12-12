@@ -286,22 +286,63 @@
     };
   }
 
+  const GH_TIMEOUT_MS = 15000;
+
+  async function fetchWithTimeout(url, options, timeoutMs = GH_TIMEOUT_MS) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    let timedOut = false;
+    let timerId = null;
+    if (controller && timeoutMs > 0) {
+      timerId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
+    }
+    try {
+      const fetchOpts = { ...options, cache: "no-store" };
+      if (controller) fetchOpts.signal = controller.signal;
+      const res = await fetch(url, fetchOpts);
+      return res;
+    } catch (err) {
+      if (timedOut) {
+        const toErr = new Error("Tiempo de espera agotado al sincronizar.");
+        toErr.isTimeout = true;
+        throw toErr;
+      }
+      throw err;
+    } finally {
+      if (timerId !== null) clearTimeout(timerId);
+    }
+  }
+
+  async function fetchJsonBodyWithTimeout(res, timeoutMs = GH_TIMEOUT_MS) {
+    let timerId = null;
+    try {
+      const timeoutPromise = new Promise((_, reject) => {
+        timerId = setTimeout(() => reject(new Error("Tiempo de espera agotado al leer respuesta.")), timeoutMs);
+      });
+      return await Promise.race([res.json(), timeoutPromise]);
+    } finally {
+      if (timerId !== null) clearTimeout(timerId);
+    }
+  }
+
   async function githubGetFile(path, branchOverride) {
     const br = branchOverride || app.repoCfg.branch;
     const url = `https://api.github.com/repos/${app.repoCfg.owner}/${app.repoCfg.repo}/contents/${path}?ref=${encodeURIComponent(br)}&_t=${Date.now()}`;
-    const res = await fetch(url, { headers: ghHeaders() });
+    const res = await fetchWithTimeout(url, { headers: ghHeaders() }, GH_TIMEOUT_MS);
     if (res.status === 404) return null;
     if (!res.ok) {
       throw new Error(`Error al sincronizar (${res.status})`);
     }
-    const json = await res.json();
+    const json = await fetchJsonBodyWithTimeout(res, GH_TIMEOUT_MS);
     let contentText = "";
     if (json.content) {
       contentText = b64ToUtf8(json.content);
     } else if (json.git_url) {
-      const blobRes = await fetch(json.git_url, { headers: ghHeaders() });
+      const blobRes = await fetchWithTimeout(json.git_url, { headers: ghHeaders() }, GH_TIMEOUT_MS);
       if (blobRes.ok) {
-        const blobJson = await blobRes.json();
+        const blobJson = await fetchJsonBodyWithTimeout(blobRes, GH_TIMEOUT_MS);
         contentText = b64ToUtf8(blobJson.content || "");
       }
     }
@@ -318,21 +359,25 @@
     };
     if (sha) body.sha = sha;
 
-    const res = await fetch(url, {
-      method: "PUT",
-      headers: {
-        ...ghHeaders(),
-        "Content-Type": "application/json"
+    const res = await fetchWithTimeout(
+      url,
+      {
+        method: "PUT",
+        headers: {
+          ...ghHeaders(),
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(body)
       },
-      body: JSON.stringify(body)
-    });
+      GH_TIMEOUT_MS
+    );
     if (!res.ok) {
       const errTxt = await res.text().catch(() => "");
       const err = new Error(`Error guardando en GitHub (${res.status}): ${errTxt}`);
       err.status = res.status;
       throw err;
     }
-    return await res.json();
+    return await fetchJsonBodyWithTimeout(res, GH_TIMEOUT_MS);
   }
 
   async function githubDeleteFile(path, sha, message) {
@@ -592,7 +637,7 @@
       const meta = collectDeviceMeta();
       const authorName = (app.device.authorName || "").trim();
 
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         let data = { v: 1, totalVisits: 0, devices: {}, dailyStats: {}, events: [] };
         let currentSha = app.telemetrySha;
         const remoteFile = await githubGetFile(TELEMETRY_PATH);
@@ -692,7 +737,10 @@
           app.telemetrySha = putRes.content?.sha || currentSha;
           break;
         } catch (putErr) {
-          if (putErr.status === 409 && attempt === 0) continue;
+          if (putErr.status === 409 && attempt < 2) {
+            await new Promise((r) => setTimeout(r, 250 + Math.round(Math.random() * 350)));
+            continue;
+          }
           break;
         }
       }

@@ -218,6 +218,28 @@ select {
   border: 1px solid rgba(52, 211, 153, 0.3);
 }
 
+.status-pill.is-loading {
+  background: rgba(251, 191, 36, 0.14);
+  color: var(--amber);
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.status-pill.is-ok {
+  background: var(--green-soft);
+  color: var(--green);
+  border-color: rgba(52, 211, 153, 0.3);
+}
+
+.status-pill.is-error {
+  background: var(--red-soft);
+  color: var(--red);
+  border-color: rgba(248, 113, 113, 0.4);
+}
+
+.retry-inline-btn {
+  margin-top: 10px;
+}
+
 .topbar-controls {
   display: flex;
   align-items: center;
