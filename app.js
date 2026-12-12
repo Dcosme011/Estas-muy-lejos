@@ -785,6 +785,13 @@
 
       await fetchRemoteState(false);
 
+      const savedProfiles = app.shared.profiles || [];
+      const hasSavedAuthor = app.device.authorName
+        && savedProfiles.some((name) => name.toLowerCase() === app.device.authorName.trim().toLowerCase());
+      if (!hasSavedAuthor) {
+        openIdentityModal(null);
+      }
+
       if (app.pollTimer) clearInterval(app.pollTimer);
       app.pollTimer = setInterval(() => {
         if (!document.hidden) fetchRemoteState(true);
