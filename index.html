@@ -12,6 +12,14 @@
 <body>
   <!-- PÉTALOS SUAVES DE FONDO Y CAPA DE REACCIONES FLOTANTES -->
   <div id="ambientPetals" class="ambient-petals" aria-hidden="true"></div>
+  <div class="neglect-web-overlay" aria-hidden="true">
+    <svg class="neglect-web top-left" viewBox="0 0 220 220">
+      <path d="M0 0H220M0 0V220M0 0L220 220M0 0L220 73M0 0L73 220M0 55Q55 55 55 0M0 110Q110 110 110 0M0 165Q165 165 165 0M55 0Q55 55 0 55M110 0Q110 110 0 110M165 0Q165 165 0 165" />
+    </svg>
+    <svg class="neglect-web bottom-right" viewBox="0 0 220 220">
+      <path d="M0 0H220M0 0V220M0 0L220 220M0 0L220 73M0 0L73 220M0 55Q55 55 55 0M0 110Q110 110 110 0M0 165Q165 165 165 0M55 0Q55 55 0 55M110 0Q110 110 0 110M165 0Q165 165 0 165" />
+    </svg>
+  </div>
   <div id="fxLayer" class="fx-layer" aria-hidden="true"></div>
 
   <!-- DEFINICIÓN SVG DE ROSAS BOTÁNICAS SUTILES -->
@@ -76,6 +84,11 @@
 
   <!-- APLICACIÓN DESBLOQUEADA -->
   <main id="appShell" class="app-shell hidden">
+    <div id="neglectNotice" class="neglect-notice hidden" role="status" aria-live="polite">
+      <span aria-hidden="true">💔</span>
+      <p>Sitio en decadencia :(.</p>
+    </div>
+
     <!-- BARRA SUPERIOR -->
     <header class="app-topbar">
       <button id="btnEditIdentity" type="button" class="identity-pill" title="Cambiar cómo aparece tu nombre al enviar mensajes o fotos">

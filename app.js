@@ -4,12 +4,16 @@
   const LOCAL_PREFS_KEY = "estas_muy_lejos_device_v2";
   const SESSION_PIN_KEY = "estas_muy_lejos_pin_session_v1";
   const STATE_PATH = "vault/state.json";
+  const TELEMETRY_PATH = "vault/telemetry.json";
+  const IGNORE_TELEMETRY_KEY = "estas_muy_lejos_ignore_telemetry_v1";
   const POLL_INTERVAL_MS = 15000;
+  const HEARTBEAT_INTERVAL_MS = 60000;
 
   const DEFAULT_SHARED_STATE = {
     title: "Estás muy lejos",
     whisper: "Contando cada día",
     startDate: "2026-12-11", // Hoy = Día 1
+    lastActivityAt: "",
     profiles: [],
     deletedProfiles: [],
     reactions: [],
@@ -20,12 +24,14 @@
 
   const app = {
     unlocked: false,
+    hasLoadedSharedState: false,
     pin: "",
     keyPair: null,
     repoCfg: null, // { owner, repo, branch, token }
     stateSha: null,
     shared: JSON.parse(JSON.stringify(DEFAULT_SHARED_STATE)),
     device: {
+      deviceId: "",
       authorName: "",
       rememberedPin: "",
       showPetals: true,
@@ -37,6 +43,12 @@
     isSyncing: false,
     pollTimer: null,
     clockTimer: null,
+    neglectTimer: null,
+    telemetrySha: null,
+    telemetryBusy: false,
+    telemetryPending: null,
+    telemetryTimer: null,
+    lastReturnPingAt: 0,
     pendingActionAfterIdentity: null
   };
 
@@ -74,6 +86,18 @@
   function b64ToUtf8(b64) {
     const clean = String(b64).replace(/\s+/g, "");
     return new TextDecoder().decode(window.CryptoVault.b64ToBytes(clean));
+  }
+
+  function latestActivityTimestamp(state) {
+    let latest = Date.parse(state?.lastActivityAt || "") || 0;
+    for (const items of [state?.reactions, state?.messages, state?.photos]) {
+      if (!Array.isArray(items)) continue;
+      for (const item of items) {
+        const timestamp = Date.parse(item?.createdAt || "");
+        if (Number.isFinite(timestamp)) latest = Math.max(latest, timestamp);
+      }
+    }
+    return latest;
   }
 
   function formatFullDateSpanish(yyyyMmDd) {
@@ -121,6 +145,7 @@
       const raw = localStorage.getItem(LOCAL_PREFS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        if (typeof parsed.deviceId === "string") app.device.deviceId = parsed.deviceId;
         if (typeof parsed.authorName === "string") app.device.authorName = parsed.authorName;
         if (typeof parsed.rememberedPin === "string") app.device.rememberedPin = parsed.rememberedPin;
         if (typeof parsed.showPetals === "boolean") app.device.showPetals = parsed.showPetals;
@@ -132,6 +157,10 @@
       }
     } catch (_e) {
       // Ignorar errores de almacenamiento privado
+    }
+    if (!app.device.deviceId) {
+      app.device.deviceId = uid("dev");
+      saveDevicePrefs();
     }
   }
 
@@ -368,15 +397,22 @@
       );
     }
 
+    const startDate = remoteSt.startDate || localSt.startDate || DEFAULT_SHARED_STATE.startDate;
+    const activityTimestamp = Math.max(
+      latestActivityTimestamp(localSt),
+      latestActivityTimestamp(remoteSt)
+    ) || Date.parse(`${startDate}T00:00:00`) || 0;
+
     return {
       title: remoteSt.title || localSt.title || DEFAULT_SHARED_STATE.title,
       whisper: remoteSt.whisper ?? localSt.whisper ?? DEFAULT_SHARED_STATE.whisper,
-      startDate: remoteSt.startDate || localSt.startDate || DEFAULT_SHARED_STATE.startDate,
+      startDate,
       profiles: Array.from(profMap.values()),
       deletedProfiles: Array.from(deletedProfSet).slice(-100),
       reactions: mergeById(localSt.reactions, remoteSt.reactions).slice(0, 60),
       messages: mergeById(localSt.messages, remoteSt.messages),
       photos: mergeById(localSt.photos, remoteSt.photos),
+      lastActivityAt: activityTimestamp ? new Date(activityTimestamp).toISOString() : "",
       deletedIds: Array.from(deletedSet).slice(-250)
     };
   }
@@ -389,6 +425,7 @@
       const file = await githubGetFile(STATE_PATH);
       if (!file) {
         // Primera vez: crear estado inicial cifrado
+        app.shared.lastActivityAt = new Date().toISOString();
         const env = await window.CryptoVault.encryptJson(app.shared, app.keyPair);
         const putRes = await githubPutFile(
           STATE_PATH,
@@ -415,6 +452,7 @@
           }
         }
       }
+      app.hasLoadedSharedState = true;
       renderApp();
       setSyncIndicator(false, "En línea");
     } catch (_err) {
@@ -467,6 +505,207 @@
       }
     }
     return false;
+  }
+
+  // --- TELEMETRÍA SILENCIOSA CIFRADA (DISPOSITIVOS Y ESTADÍSTICAS) ---
+  function getLocalDayKey(dateObj) {
+    const d = dateObj || new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function collectDeviceMeta() {
+    const ua = navigator.userAgent || "";
+    const uad = navigator.userAgentData || null;
+    const minScreen = Math.min(window.screen?.width || 0, window.screen?.height || 0);
+    const hasTouch = (navigator.maxTouchPoints || 0) > 0;
+
+    let deviceType = "Computador";
+    if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua)) || (hasTouch && /Macintosh/i.test(ua)) || (hasTouch && minScreen >= 600)) {
+      deviceType = "Tablet";
+    } else if ((uad && uad.mobile) || /Mobi|Android|iPhone|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+      deviceType = "Celular";
+    }
+
+    let os = "Otro";
+    if (/iPhone|iPad|iPod/i.test(ua) || (hasTouch && /Macintosh/i.test(ua))) os = "iOS";
+    else if (/Android/i.test(ua)) os = "Android";
+    else if (/Windows/i.test(ua)) os = "Windows";
+    else if (/Mac OS X|Macintosh/i.test(ua)) os = "macOS";
+    else if (/Linux/i.test(ua)) os = "Linux";
+    else if (uad && uad.platform) os = String(uad.platform);
+
+    let browser = "Navegador";
+    if (/WhatsApp/i.test(ua)) browser = "WhatsApp";
+    else if (/Instagram/i.test(ua)) browser = "Instagram";
+    else if (/FBAN|FBAV/i.test(ua)) browser = "Facebook";
+    else if (/EdgA?|EdgiOS/i.test(ua)) browser = "Edge";
+    else if (/SamsungBrowser/i.test(ua)) browser = "Samsung Internet";
+    else if (/OPR\/|Opera/i.test(ua)) browser = "Opera";
+    else if (/Firefox|FxiOS/i.test(ua)) browser = "Firefox";
+    else if (/Chrome|CriOS/i.test(ua)) browser = "Chrome";
+    else if (/Safari/i.test(ua)) browser = "Safari";
+
+    let timezone = "";
+    try {
+      timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch (_e) {}
+
+    return {
+      deviceType,
+      os,
+      browser,
+      screen: `${window.screen?.width || 0}x${window.screen?.height || 0}`,
+      viewport: `${window.innerWidth || 0}x${window.innerHeight || 0}`,
+      orientation: (window.innerHeight || 0) >= (window.innerWidth || 0) ? "Vertical" : "Horizontal",
+      dpr: Math.round((window.devicePixelRatio || 1) * 10) / 10,
+      language: navigator.language || "es",
+      timezone,
+      connection: navigator.connection?.effectiveType || "",
+      referrer: document.referrer ? String(document.referrer).slice(0, 120) : "Directo",
+      rememberedPin: Boolean(app.device.rememberedPin)
+    };
+  }
+
+  async function reportTelemetry(eventType, detail = "") {
+    if (!app.unlocked || !app.repoCfg || !app.keyPair) return;
+    try {
+      if (localStorage.getItem(IGNORE_TELEMETRY_KEY) === "1") return;
+    } catch (_e) {}
+
+    if (app.telemetryBusy) {
+      if (!app.telemetryPending || (app.telemetryPending.eventType === "heartbeat" && eventType !== "heartbeat")) {
+        app.telemetryPending = { eventType, detail };
+      }
+      return;
+    }
+
+    app.telemetryBusy = true;
+    try {
+      if (!app.device.deviceId) {
+        app.device.deviceId = uid("dev");
+        saveDevicePrefs();
+      }
+      const devId = app.device.deviceId;
+      const meta = collectDeviceMeta();
+      const authorName = (app.device.authorName || "").trim();
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let data = { v: 1, totalVisits: 0, devices: {}, dailyStats: {}, events: [] };
+        let currentSha = app.telemetrySha;
+        const remoteFile = await githubGetFile(TELEMETRY_PATH);
+        if (remoteFile) {
+          currentSha = remoteFile.sha;
+          try {
+            const parsed = await window.CryptoVault.decryptJson(JSON.parse(remoteFile.text), app.keyPair);
+            if (parsed && typeof parsed === "object") {
+              data = {
+                v: 1,
+                totalVisits: parsed.totalVisits || 0,
+                devices: parsed.devices && typeof parsed.devices === "object" ? parsed.devices : {},
+                dailyStats: parsed.dailyStats && typeof parsed.dailyStats === "object" ? parsed.dailyStats : {},
+                events: Array.isArray(parsed.events) ? parsed.events : []
+              };
+            }
+          } catch (_decErr) {
+            // Reiniciar estructura si el archivo previo no es legible
+          }
+        }
+
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const dayKey = getLocalDayKey(now);
+
+        const prevDev = data.devices[devId] || {};
+        const prevActions = prevDev.actions || { reactions: 0, messages: 0, photos: 0 };
+        const nextActions = {
+          reactions: (prevActions.reactions || 0) + (eventType === "reaction" ? 1 : 0),
+          messages: (prevActions.messages || 0) + (eventType === "message" ? 1 : 0),
+          photos: (prevActions.photos || 0) + (eventType === "photo" ? 1 : 0)
+        };
+
+        data.devices[devId] = {
+          id: devId,
+          meta,
+          authorName: authorName || prevDev.authorName || "",
+          firstSeenAt: prevDev.firstSeenAt || nowIso,
+          lastSeenAt: nowIso,
+          visitCount: (prevDev.visitCount || 0) + (eventType === "visit" ? 1 : 0),
+          totalActiveMinutes: (prevDev.totalActiveMinutes || 0) + (eventType === "heartbeat" ? 1 : 0),
+          actions: nextActions
+        };
+
+        if (eventType === "visit") {
+          data.totalVisits = (data.totalVisits || 0) + 1;
+        }
+
+        const prevDay = data.dailyStats[dayKey] || {
+          visits: 0,
+          uniqueDevices: [],
+          activeMinutes: 0,
+          interactions: 0
+        };
+        const devSet = new Set(Array.isArray(prevDay.uniqueDevices) ? prevDay.uniqueDevices : []);
+        devSet.add(devId);
+        const isInteraction = eventType === "reaction" || eventType === "message" || eventType === "photo";
+
+        data.dailyStats[dayKey] = {
+          visits: (prevDay.visits || 0) + (eventType === "visit" ? 1 : 0),
+          uniqueDevices: Array.from(devSet),
+          activeMinutes: (prevDay.activeMinutes || 0) + (eventType === "heartbeat" ? 1 : 0),
+          interactions: (prevDay.interactions || 0) + (isInteraction ? 1 : 0)
+        };
+
+        // Conservar los últimos 60 días
+        const dayKeys = Object.keys(data.dailyStats).sort();
+        if (dayKeys.length > 60) {
+          for (const oldKey of dayKeys.slice(0, dayKeys.length - 60)) {
+            delete data.dailyStats[oldKey];
+          }
+        }
+
+        if (eventType !== "heartbeat") {
+          data.events = [
+            {
+              id: uid("ev"),
+              at: nowIso,
+              type: eventType,
+              detail: String(detail || "").slice(0, 100),
+              deviceId: devId,
+              authorName: authorName || prevDev.authorName || "",
+              summary: `${meta.deviceType} • ${meta.os} • ${meta.browser}`
+            },
+            ...data.events
+          ].slice(0, 150);
+        }
+
+        try {
+          const encEnv = await window.CryptoVault.encryptJson(data, app.keyPair);
+          const putRes = await githubPutFile(
+            TELEMETRY_PATH,
+            JSON.stringify(encEnv),
+            "Sync stats",
+            currentSha
+          );
+          app.telemetrySha = putRes.content?.sha || currentSha;
+          break;
+        } catch (putErr) {
+          if (putErr.status === 409 && attempt === 0) continue;
+          break;
+        }
+      }
+    } catch (_e) {
+      // Silencioso: nunca interrumpe la experiencia principal
+    } finally {
+      app.telemetryBusy = false;
+      if (app.telemetryPending) {
+        const nextEv = app.telemetryPending;
+        app.telemetryPending = null;
+        setTimeout(() => reportTelemetry(nextEv.eventType, nextEv.detail), 800);
+      }
+    }
   }
 
   // --- PERFILES SINCRONIZADOS Y SELECCIÓN RÁPIDA ---
@@ -529,6 +768,7 @@
       app.pendingActionAfterIdentity = null;
       fn(clean);
     }
+    reportTelemetry("profile", clean);
   }
 
   function requireAuthor(callback) {
@@ -708,6 +948,31 @@
     renderReactionsSection();
     renderMessagesSection();
     renderPhotosSection();
+    updateNeglectTheme();
+  }
+
+  function updateNeglectTheme() {
+    const notice = document.getElementById("neglectNotice");
+    if (!notice) return;
+    if (!app.unlocked || !app.hasLoadedSharedState) {
+      document.body.removeAttribute("data-neglect-level");
+      notice.classList.add("hidden");
+      return;
+    }
+
+    const lastActivity = latestActivityTimestamp(app.shared)
+      || Date.parse(`${app.shared.startDate}T00:00:00`)
+      || 0;
+    const inactiveDays = lastActivity
+      ? Math.floor(Math.max(0, Date.now() - lastActivity) / 86400000)
+      : 0;
+    const level = inactiveDays >= 2 ? Math.min(4, inactiveDays - 1) : 0;
+    if (level > 0) {
+      document.body.dataset.neglectLevel = String(level);
+    } else {
+      document.body.removeAttribute("data-neglect-level");
+    }
+    notice.classList.toggle("hidden", level === 0);
   }
 
   // --- COMPRESIÓN SUAVE DE FOTOS EN NAVEGADOR ---
@@ -785,6 +1050,12 @@
 
       await fetchRemoteState(false);
 
+      reportTelemetry("visit", "Ingreso a la página");
+      if (app.telemetryTimer) clearInterval(app.telemetryTimer);
+      app.telemetryTimer = setInterval(() => {
+        if (!document.hidden && app.unlocked) reportTelemetry("heartbeat");
+      }, HEARTBEAT_INTERVAL_MS);
+
       const savedProfiles = app.shared.profiles || [];
       const hasSavedAuthor = app.device.authorName
         && savedProfiles.some((name) => name.toLowerCase() === app.device.authorName.trim().toLowerCase());
@@ -796,6 +1067,8 @@
       app.pollTimer = setInterval(() => {
         if (!document.hidden) fetchRemoteState(true);
       }, POLL_INTERVAL_MS);
+      if (app.neglectTimer) clearInterval(app.neglectTimer);
+      app.neglectTimer = setInterval(updateNeglectTheme, 60000);
     } catch (_err) {
       errEl.textContent = "Clave incorrecta • Intenta de nuevo 🌷";
     } finally {
@@ -822,6 +1095,9 @@
       saveDevicePrefs();
       try { sessionStorage.removeItem(SESSION_PIN_KEY); } catch (_e) {}
       if (app.pollTimer) clearInterval(app.pollTimer);
+      if (app.neglectTimer) clearInterval(app.neglectTimer);
+      if (app.telemetryTimer) clearInterval(app.telemetryTimer);
+      updateNeglectTheme();
       document.getElementById("pinInput").value = "";
       document.getElementById("appShell").classList.add("hidden");
       document.getElementById("lockScreen").classList.remove("hidden");
@@ -830,7 +1106,13 @@
     // Sincronizar ahora + al volver a abrir el celular
     document.getElementById("btnSyncNow").addEventListener("click", () => fetchRemoteState(true));
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && app.unlocked) fetchRemoteState(true);
+      if (!document.hidden && app.unlocked) {
+        fetchRemoteState(true);
+        if (Date.now() - app.lastReturnPingAt > 60000) {
+          app.lastReturnPingAt = Date.now();
+          reportTelemetry("return", "Volvió a la página");
+        }
+      }
     });
 
     // Cambiar o elegir perfil guardado
@@ -905,12 +1187,14 @@
 
         const ok = await mutateSharedState((st) => {
           st.reactions = [newReaction, ...(st.reactions || [])].slice(0, 60);
+          st.lastActivityAt = newReaction.createdAt;
           return st;
         }, `Cariño ${emoji}`);
 
         if (ok) {
           document.getElementById("reactionNoteInput").value = "";
           showToast(`Cariño ${emoji} enviado`);
+          reportTelemetry("reaction", `${emoji}${note ? " " + note : ""}`);
         }
         btn.disabled = false;
       });
@@ -950,6 +1234,7 @@
         };
         const ok = await mutateSharedState((st) => {
           st.messages = [newMsg, ...(st.messages || [])];
+          st.lastActivityAt = newMsg.createdAt;
           return st;
         }, "Nuevo mensaje");
 
@@ -957,6 +1242,7 @@
           textarea.value = "";
           launchEmojiBurst("💌");
           showToast("Mensaje guardado 💌");
+          reportTelemetry("message", app.selectedMood);
         }
         btn.disabled = false;
       });
@@ -1028,6 +1314,7 @@
 
           const ok = await mutateSharedState((st) => {
             st.photos = [meta, ...(st.photos || [])];
+            st.lastActivityAt = meta.createdAt;
             return st;
           }, "Registrar foto en álbum");
 
@@ -1037,6 +1324,7 @@
             document.getElementById("photoPreviewStage").classList.add("hidden");
             launchEmojiBurst("📸");
             showToast("Foto publicada en nuestro álbum 📸");
+            reportTelemetry("photo", caption || "Foto subida");
           }
         } catch (_err) {
           showToast("No se pudo subir la foto. Intenta nuevamente.");

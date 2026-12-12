@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Panel Privado — Estadísticas y Dispositivos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="panel-stats.css" />
+</head>
+<body>
+  <!-- LOGIN PRIVADO DE ADMINISTRADOR -->
+  <section id="adminLockScreen" class="admin-lock-screen">
+    <div class="admin-lock-card">
+      <div class="lock-icon">🛡️</div>
+      <h1 class="lock-title">Panel Privado</h1>
+      <p class="lock-sub">Monitoreo de dispositivos y estadísticas cifradas</p>
+
+      <form id="adminUnlockForm" autocomplete="off">
+        <input
+          id="adminPinInput"
+          class="pin-input"
+          type="password"
+          inputmode="numeric"
+          placeholder="Clave secreta"
+          maxlength="20"
+          required
+        />
+        <label class="remember-row">
+          <input type="checkbox" id="chkAdminRemember" checked />
+          <span>Recordar acceso en este dispositivo</span>
+        </label>
+        <button id="btnAdminUnlock" type="submit" class="btn-primary">
+          Abrir panel
+        </button>
+        <div id="adminLockError" class="lock-error"></div>
+      </form>
+    </div>
+  </section>
+
+  <!-- DASHBOARD DESBLOQUEADO -->
+  <main id="adminShell" class="admin-shell hidden">
+    <header class="admin-topbar">
+      <div class="topbar-left">
+        <div>
+          <h1>Dispositivos y Estadísticas</h1>
+          <p class="topbar-sub">Panel privado de uso • Lectura cifrada en vivo</p>
+        </div>
+        <span id="adminSyncStatus" class="status-pill">Conectando...</span>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="toggle-chip" title="Si activas esto, tus visitas desde este navegador en la web principal no se sumarán a las estadísticas">
+          <input type="checkbox" id="chkIgnoreMyDevice" />
+          <span>No registrar este navegador</span>
+        </label>
+        <button id="btnAdminRefresh" type="button" class="btn-ghost">↻ Actualizar</button>
+        <button id="btnExportStats" type="button" class="btn-ghost">⬇️ Exportar JSON</button>
+        <button id="btnResetStats" type="button" class="btn-danger-ghost">🧹 Reiniciar stats</button>
+        <button id="btnAdminLock" type="button" class="btn-ghost" title="Cerrar panel">🔒</button>
+      </div>
+    </header>
+
+    <!-- 4 TARJETAS KPI -->
+    <section class="kpi-grid">
+      <article class="kpi-card">
+        <span class="kpi-label">Conectados ahora</span>
+        <div id="kpiOnlineNow" class="kpi-value online-text">0</div>
+        <span class="kpi-sub">Activos en los últimos 2.5 min</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Dispositivos únicos</span>
+        <div id="kpiUniqueDevices" class="kpi-value">0</div>
+        <span id="kpiUniqueDevicesSub" class="kpi-sub">0 móviles • 0 computador</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Visitas totales</span>
+        <div id="kpiTotalVisits" class="kpi-value">0</div>
+        <span id="kpiTotalVisitsSub" class="kpi-sub">0 visitas hoy</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Interacciones y tiempo</span>
+        <div id="kpiInteractions" class="kpi-value">0</div>
+        <span id="kpiInteractionsSub" class="kpi-sub">0 min activos acumulados</span>
+      </article>
+    </section>
+
+    <!-- RESUMEN DE CONTENIDO DEL RINCÓN PRINCIPAL (SOLO LECTURA) -->
+    <section id="contentOverviewBar" class="content-overview"></section>
+
+    <!-- GRÁFICAS DE ACTIVIDAD Y DISTRIBUCIÓN -->
+    <section class="charts-grid">
+      <article class="panel-card">
+        <div class="card-head">
+          <h2>📅 Actividad diaria (últimos 14 días)</h2>
+          <div class="chart-legend">
+            <span><i class="dot dot-visits"></i>Visitas</span>
+            <span><i class="dot dot-actions"></i>Interacciones</span>
+          </div>
+        </div>
+        <div id="dailyChartContainer" class="daily-chart"></div>
+      </article>
+
+      <article class="panel-card">
+        <div class="card-head">
+          <h2>📱 Distribución de dispositivos</h2>
+        </div>
+        <div id="breakdownContainer" class="breakdown-list"></div>
+      </article>
+    </section>
+
+    <!-- TARJETAS DE DISPOSITIVOS CONECTADOS -->
+    <section class="panel-card">
+      <div class="card-head">
+        <h2>🖥️ Dispositivos registrados</h2>
+        <span id="devicesCountBadge" class="pill-badge">0 dispositivos</span>
+      </div>
+      <div id="devicesGrid" class="devices-grid"></div>
+    </section>
+
+    <!-- BITÁCORA DE CONEXIONES Y EVENTOS -->
+    <section class="panel-card">
+      <div class="card-head">
+        <h2>📜 Bitácora de conexiones y actividad</h2>
+        <div class="log-filters">
+          <select id="filterEventDevice" aria-label="Filtrar por dispositivo">
+            <option value="ALL">Todos los dispositivos</option>
+          </select>
+          <select id="filterEventType" aria-label="Filtrar por tipo de evento">
+            <option value="ALL">Todos los eventos</option>
+            <option value="connections">Solo conexiones / regresos</option>
+            <option value="interactions">Solo cariños, mensajes y fotos</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="events-table">
+          <thead>
+            <tr>
+              <th>Fecha / Hora</th>
+              <th>Dispositivo</th>
+              <th>Perfil</th>
+              <th>Evento</th>
+              <th>Detalle</th>
+            </tr>
+          </thead>
+          <tbody id="eventsTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="adminToastWrap" class="toast-wrap"></div>
+
+  <script src="crypto-vault.js"></script>
+  <script src="vault-config.js"></script>
+  <script src="panel-stats.js"></script>
+</body>
+</html>
