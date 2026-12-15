@@ -4,6 +4,7 @@
   const ADMIN_PIN_STORAGE_KEY = "estas_muy_lejos_admin_pin_v1";
   const ADMIN_ALIASES_KEY = "estas_muy_lejos_admin_aliases_v1";
   const IGNORE_TELEMETRY_KEY = "estas_muy_lejos_ignore_telemetry_v1";
+  const DEVICE_KEY_STORAGE_KEY = "estas_muy_lejos_pc_device_key_v1";
   const TELEMETRY_PATH = "vault/telemetry.json";
   const STATE_PATH = "vault/state.json";
   const ONLINE_WINDOW_MS = 150 * 1000; // 2.5 minutos
@@ -11,12 +12,16 @@
   const FETCH_TIMEOUT_MS = 10000;
   const PUT_TIMEOUT_MS = 15000;
   const FAST_RETRY_MS = 5000;
-  // IP pública autorizada para acceder al panel privado (actualizar aquí si tu proveedor cambia la IP)
-  const ALLOWED_IPS = ["45.238.182.56"];
+  // Prefijo de red autorizado ("45.238.182." permite 45.238.182.0 - 45.238.182.255)
+  const ALLOWED_IP_PREFIXES = ["45.238.182."];
+  // Hash SHA-256 de la llave única local de este PC (nunca se guarda la llave en texto plano)
+  const ALLOWED_DEVICE_KEY_HASH = "91048aa19e7feae56fbb3a4303eba5477b303128d55dba1e0eccd503784d5239";
   const IP_CHECK_TIMEOUT_MS = 6000;
 
   const panel = {
     ipAuthorized: false,
+    deviceAuthorized: false,
+    pendingUrlDeviceKey: "",
     unlocked: false,
     pin: "",
     keyPair: null,
@@ -276,7 +281,7 @@
   }
 
   async function refreshAllData(options = {}) {
-    if (!panel.ipAuthorized || !panel.unlocked) return;
+    if (!panel.ipAuthorized || !panel.deviceAuthorized || !panel.unlocked) return;
     const force = Boolean(options && options.force);
 
     if (panel.isRefreshing) {
@@ -622,7 +627,61 @@
     renderEventsTable();
   }
 
-  // --- VERIFICACIÓN ESTRICTA DE IP ---
+  // --- VERIFICACIÓN ESTRICTA DE RED + LLAVE LOCAL DEL PC ---
+  function isIpAllowed(ip) {
+    const clean = String(ip || "").trim();
+    if (!clean) return false;
+    return ALLOWED_IP_PREFIXES.some((rule) => {
+      if (rule.endsWith(".")) {
+        if (!clean.startsWith(rule)) return false;
+        const tail = clean.slice(rule.length);
+        return /^\d{1,3}$/.test(tail) && Number(tail) >= 0 && Number(tail) <= 255;
+      }
+      return clean === rule;
+    });
+  }
+
+  function sha256Hex(raw) {
+    const clean = String(raw || "").trim();
+    if (!clean || !window.CryptoVault?.sha256) return "";
+    const digest = window.CryptoVault.sha256(new TextEncoder().encode(clean));
+    let hex = "";
+    for (let i = 0; i < digest.length; i++) {
+      hex += digest[i].toString(16).padStart(2, "0");
+    }
+    return hex;
+  }
+
+  function isValidDeviceKey(rawKey) {
+    const clean = String(rawKey || "").trim();
+    return Boolean(clean && sha256Hex(clean) === ALLOWED_DEVICE_KEY_HASH);
+  }
+
+  function captureUrlDeviceKey() {
+    const hash = String(window.location.hash || "");
+    const m = hash.match(/[#&]devkey=([^&]+)/i);
+    if (!m) return;
+    try {
+      panel.pendingUrlDeviceKey = decodeURIComponent(m[1]).trim();
+    } catch (_e) {
+      panel.pendingUrlDeviceKey = "";
+    }
+    try {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (_e) {}
+  }
+
+  function proceedToPinScreen() {
+    const gateEl = document.getElementById("adminIpGate");
+    const lockEl = document.getElementById("adminLockScreen");
+    if (gateEl) gateEl.classList.add("hidden");
+    if (lockEl) lockEl.classList.remove("hidden");
+    try {
+      const savedPin = localStorage.getItem(ADMIN_PIN_STORAGE_KEY);
+      if (savedPin) tryUnlockAdmin(savedPin, true);
+    } catch (_e) {}
+  }
+
   async function detectPublicIp() {
     const endpoints = [
       "https://api.ipify.org?format=json",
@@ -656,44 +715,75 @@
     const titleEl = document.getElementById("ipGateTitle");
     const subEl = document.getElementById("ipGateSub");
     const retryBtn = document.getElementById("btnRetryIpGate");
+    const devForm = document.getElementById("deviceKeyForm");
+    const devErrEl = document.getElementById("deviceKeyError");
     const lockEl = document.getElementById("adminLockScreen");
     const shellEl = document.getElementById("adminShell");
 
+    captureUrlDeviceKey();
+
     panel.ipAuthorized = false;
+    panel.deviceAuthorized = false;
     if (lockEl) lockEl.classList.add("hidden");
     if (shellEl) shellEl.classList.add("hidden");
     if (gateEl) gateEl.classList.remove("hidden");
+    if (devForm) devForm.classList.add("hidden");
+    if (devErrEl) devErrEl.textContent = "";
     if (iconEl) iconEl.textContent = "🛡️";
     if (titleEl) titleEl.textContent = "Verificando acceso...";
     if (subEl) subEl.textContent = "Comprobando red autorizada";
     if (retryBtn) retryBtn.classList.add("hidden");
 
     const detectedIp = await detectPublicIp();
-    if (detectedIp && ALLOWED_IPS.includes(detectedIp)) {
-      panel.ipAuthorized = true;
-      if (gateEl) gateEl.classList.add("hidden");
-      if (lockEl) lockEl.classList.remove("hidden");
-      try {
-        const savedPin = localStorage.getItem(ADMIN_PIN_STORAGE_KEY);
-        if (savedPin) tryUnlockAdmin(savedPin, true);
-      } catch (_e) {}
+    if (!detectedIp || !isIpAllowed(detectedIp)) {
+      if (iconEl) iconEl.textContent = "🚫";
+      if (titleEl) titleEl.textContent = "Acceso restringido";
+      if (subEl) {
+        subEl.textContent = detectedIp
+          ? "Este panel privado solo está habilitado desde la red autorizada."
+          : "No se pudo verificar tu red. Intenta nuevamente.";
+      }
+      if (retryBtn) retryBtn.classList.remove("hidden");
+      return false;
+    }
+
+    panel.ipAuthorized = true;
+
+    let storedKey = "";
+    try {
+      storedKey = localStorage.getItem(DEVICE_KEY_STORAGE_KEY) || "";
+    } catch (_e) {}
+
+    const urlKey = panel.pendingUrlDeviceKey;
+    panel.pendingUrlDeviceKey = "";
+
+    const validKey = isValidDeviceKey(urlKey)
+      ? urlKey
+      : (isValidDeviceKey(storedKey) ? storedKey : "");
+
+    if (validKey) {
+      if (urlKey === validKey) {
+        try { localStorage.setItem(DEVICE_KEY_STORAGE_KEY, validKey); } catch (_e) {}
+      }
+      panel.deviceAuthorized = true;
+      proceedToPinScreen();
       return true;
     }
 
-    if (iconEl) iconEl.textContent = "🚫";
-    if (titleEl) titleEl.textContent = "Acceso restringido";
+    if (iconEl) iconEl.textContent = "💻";
+    if (titleEl) titleEl.textContent = "Autorizar este PC";
     if (subEl) {
-      subEl.textContent = detectedIp
-        ? "Este panel privado solo está habilitado desde la red autorizada."
-        : "No se pudo verificar tu red. Intenta nuevamente.";
+      subEl.textContent = "Red verificada. Ingresa la llave única de este equipo para habilitar el acceso.";
     }
-    if (retryBtn) retryBtn.classList.remove("hidden");
+    if (devForm) devForm.classList.remove("hidden");
+    const devInp = document.getElementById("deviceKeyInput");
+    if (devInp) setTimeout(() => devInp.focus(), 40);
     return false;
   }
 
   // --- DESBLOQUEO ---
   async function tryUnlockAdmin(pinValue, remember) {
-    if (!panel.ipAuthorized) return;
+    if (!panel.ipAuthorized || !panel.deviceAuthorized) return;
     const errEl = document.getElementById("adminLockError");
     const btn = document.getElementById("btnAdminUnlock");
     errEl.textContent = "";
@@ -738,6 +828,26 @@
     if (retryIpBtn) {
       retryIpBtn.addEventListener("click", () => {
         verifyAllowedIp();
+      });
+    }
+
+    const deviceKeyForm = document.getElementById("deviceKeyForm");
+    if (deviceKeyForm) {
+      deviceKeyForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!panel.ipAuthorized) return;
+        const inp = document.getElementById("deviceKeyInput");
+        const errEl = document.getElementById("deviceKeyError");
+        const raw = inp ? inp.value.trim() : "";
+        if (!isValidDeviceKey(raw)) {
+          if (errEl) errEl.textContent = "Llave de equipo incorrecta";
+          return;
+        }
+        if (errEl) errEl.textContent = "";
+        if (inp) inp.value = "";
+        try { localStorage.setItem(DEVICE_KEY_STORAGE_KEY, raw); } catch (_e) {}
+        panel.deviceAuthorized = true;
+        proceedToPinScreen();
       });
     }
 

@@ -17,6 +17,20 @@
       <div id="ipGateIcon" class="lock-icon">🛡️</div>
       <h1 id="ipGateTitle" class="lock-title">Verificando acceso...</h1>
       <p id="ipGateSub" class="lock-sub">Comprobando red autorizada</p>
+      <form id="deviceKeyForm" class="hidden" autocomplete="off">
+        <input
+          id="deviceKeyInput"
+          class="pin-input"
+          type="password"
+          placeholder="Llave de este PC"
+          maxlength="64"
+          required
+        />
+        <button id="btnAuthorizeDevice" type="submit" class="btn-primary">
+          Autorizar este PC
+        </button>
+        <div id="deviceKeyError" class="lock-error"></div>
+      </form>
       <button id="btnRetryIpGate" type="button" class="btn-primary hidden">
         Reintentar verificación
       </button>
@@ -166,8 +180,8 @@
 
   <div id="adminToastWrap" class="toast-wrap"></div>
 
-  <script src="crypto-vault.js"></script>
+  <script src="crypto-vault.js?v=2"></script>
   <script src="vault-config.js"></script>
-  <script src="panel-stats.js?v=4"></script>
+  <script src="panel-stats.js?v=5"></script>
 </body>
 </html>

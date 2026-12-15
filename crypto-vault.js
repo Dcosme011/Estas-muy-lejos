@@ -241,6 +241,7 @@
     encryptJson,
     decryptJson,
     bytesToB64,
-    b64ToBytes
+    b64ToBytes,
+    sha256
   };
 })();
