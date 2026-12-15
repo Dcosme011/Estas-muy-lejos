@@ -11,8 +11,12 @@
   const FETCH_TIMEOUT_MS = 10000;
   const PUT_TIMEOUT_MS = 15000;
   const FAST_RETRY_MS = 5000;
+  // IP pública autorizada para acceder al panel privado (actualizar aquí si tu proveedor cambia la IP)
+  const ALLOWED_IPS = ["45.238.182.56"];
+  const IP_CHECK_TIMEOUT_MS = 6000;
 
   const panel = {
+    ipAuthorized: false,
     unlocked: false,
     pin: "",
     keyPair: null,
@@ -272,7 +276,7 @@
   }
 
   async function refreshAllData(options = {}) {
-    if (!panel.unlocked) return;
+    if (!panel.ipAuthorized || !panel.unlocked) return;
     const force = Boolean(options && options.force);
 
     if (panel.isRefreshing) {
@@ -618,8 +622,78 @@
     renderEventsTable();
   }
 
+  // --- VERIFICACIÓN ESTRICTA DE IP ---
+  async function detectPublicIp() {
+    const endpoints = [
+      "https://api.ipify.org?format=json",
+      "https://api64.ipify.org?format=json",
+      "https://ipwho.is/?fields=ip"
+    ];
+    for (const url of endpoints) {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timerId = controller ? setTimeout(() => controller.abort(), IP_CHECK_TIMEOUT_MS) : null;
+      try {
+        const res = await fetch(url, {
+          cache: "no-store",
+          signal: controller ? controller.signal : undefined
+        });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const ip = typeof data?.ip === "string" ? data.ip.trim() : "";
+        if (ip) return ip;
+      } catch (_e) {
+        // Probar siguiente proveedor de IP
+      } finally {
+        if (timerId !== null) clearTimeout(timerId);
+      }
+    }
+    return null;
+  }
+
+  async function verifyAllowedIp() {
+    const gateEl = document.getElementById("adminIpGate");
+    const iconEl = document.getElementById("ipGateIcon");
+    const titleEl = document.getElementById("ipGateTitle");
+    const subEl = document.getElementById("ipGateSub");
+    const retryBtn = document.getElementById("btnRetryIpGate");
+    const lockEl = document.getElementById("adminLockScreen");
+    const shellEl = document.getElementById("adminShell");
+
+    panel.ipAuthorized = false;
+    if (lockEl) lockEl.classList.add("hidden");
+    if (shellEl) shellEl.classList.add("hidden");
+    if (gateEl) gateEl.classList.remove("hidden");
+    if (iconEl) iconEl.textContent = "🛡️";
+    if (titleEl) titleEl.textContent = "Verificando acceso...";
+    if (subEl) subEl.textContent = "Comprobando red autorizada";
+    if (retryBtn) retryBtn.classList.add("hidden");
+
+    const detectedIp = await detectPublicIp();
+    if (detectedIp && ALLOWED_IPS.includes(detectedIp)) {
+      panel.ipAuthorized = true;
+      if (gateEl) gateEl.classList.add("hidden");
+      if (lockEl) lockEl.classList.remove("hidden");
+      try {
+        const savedPin = localStorage.getItem(ADMIN_PIN_STORAGE_KEY);
+        if (savedPin) tryUnlockAdmin(savedPin, true);
+      } catch (_e) {}
+      return true;
+    }
+
+    if (iconEl) iconEl.textContent = "🚫";
+    if (titleEl) titleEl.textContent = "Acceso restringido";
+    if (subEl) {
+      subEl.textContent = detectedIp
+        ? "Este panel privado solo está habilitado desde la red autorizada."
+        : "No se pudo verificar tu red. Intenta nuevamente.";
+    }
+    if (retryBtn) retryBtn.classList.remove("hidden");
+    return false;
+  }
+
   // --- DESBLOQUEO ---
   async function tryUnlockAdmin(pinValue, remember) {
+    if (!panel.ipAuthorized) return;
     const errEl = document.getElementById("adminLockError");
     const btn = document.getElementById("btnAdminUnlock");
     errEl.textContent = "";
@@ -660,6 +734,13 @@
   }
 
   function bindEvents() {
+    const retryIpBtn = document.getElementById("btnRetryIpGate");
+    if (retryIpBtn) {
+      retryIpBtn.addEventListener("click", () => {
+        verifyAllowedIp();
+      });
+    }
+
     document.getElementById("adminUnlockForm").addEventListener("submit", (e) => {
       e.preventDefault();
       tryUnlockAdmin(
@@ -798,10 +879,7 @@
   function init() {
     loadAliases();
     bindEvents();
-    try {
-      const savedPin = localStorage.getItem(ADMIN_PIN_STORAGE_KEY);
-      if (savedPin) tryUnlockAdmin(savedPin, true);
-    } catch (_e) {}
+    verifyAllowedIp();
   }
 
   if (document.readyState === "loading") {

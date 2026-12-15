@@ -8,11 +8,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="panel-stats.css?v=3" />
+  <link rel="stylesheet" href="panel-stats.css?v=4" />
 </head>
 <body>
+  <!-- VERIFICACIÓN DE RED AUTORIZADA (FAIL-CLOSED) -->
+  <section id="adminIpGate" class="admin-lock-screen">
+    <div class="admin-lock-card">
+      <div id="ipGateIcon" class="lock-icon">🛡️</div>
+      <h1 id="ipGateTitle" class="lock-title">Verificando acceso...</h1>
+      <p id="ipGateSub" class="lock-sub">Comprobando red autorizada</p>
+      <button id="btnRetryIpGate" type="button" class="btn-primary hidden">
+        Reintentar verificación
+      </button>
+    </div>
+  </section>
+
   <!-- LOGIN PRIVADO DE ADMINISTRADOR -->
-  <section id="adminLockScreen" class="admin-lock-screen">
+  <section id="adminLockScreen" class="admin-lock-screen hidden">
     <div class="admin-lock-card">
       <div class="lock-icon">🛡️</div>
       <h1 class="lock-title">Panel Privado</h1>
@@ -156,6 +168,6 @@
 
   <script src="crypto-vault.js"></script>
   <script src="vault-config.js"></script>
-  <script src="panel-stats.js?v=3"></script>
+  <script src="panel-stats.js?v=4"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@
   const IGNORE_TELEMETRY_KEY = "estas_muy_lejos_ignore_telemetry_v1";
   const POLL_INTERVAL_MS = 15000;
   const HEARTBEAT_INTERVAL_MS = 60000;
+  const ITEM_QUICK_EMOJIS = ["❤️", "😂", "😍", "🥺", "🔥", "🌹"];
 
   const DEFAULT_SHARED_STATE = {
     title: "Estás muy lejos",
@@ -49,7 +50,12 @@
     telemetryPending: null,
     telemetryTimer: null,
     lastReturnPingAt: 0,
-    pendingActionAfterIdentity: null
+    pendingActionAfterIdentity: null,
+    openPickerKey: "",
+    openReplyKey: "",
+    replyDrafts: {},
+    deferredRenderMessages: false,
+    deferredRenderPhotos: false
   };
 
   // --- UTILIDADES ---
@@ -95,6 +101,14 @@
       for (const item of items) {
         const timestamp = Date.parse(item?.createdAt || "");
         if (Number.isFinite(timestamp)) latest = Math.max(latest, timestamp);
+        const interTs = Date.parse(item?.lastInteractionAt || "");
+        if (Number.isFinite(interTs)) latest = Math.max(latest, interTs);
+        if (Array.isArray(item?.replies)) {
+          for (const rep of item.replies) {
+            const repTs = Date.parse(rep?.createdAt || "");
+            if (Number.isFinite(repTs)) latest = Math.max(latest, repTs);
+          }
+        }
       }
     }
     return latest;
@@ -422,6 +436,27 @@
       if (!profMap.has(key)) profMap.set(key, clean);
     }
 
+    function normalizeReactionsMap(raw) {
+      const out = {};
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+      for (const [emoji, authors] of Object.entries(raw)) {
+        const em = String(emoji || "").trim();
+        if (!em || !Array.isArray(authors)) continue;
+        const cleanAuthors = [];
+        const seen = new Set();
+        for (const a of authors) {
+          const name = String(a || "").trim();
+          const low = name.toLowerCase();
+          if (name && !seen.has(low)) {
+            seen.add(low);
+            cleanAuthors.push(name);
+          }
+        }
+        if (cleanAuthors.length > 0) out[em] = cleanAuthors;
+      }
+      return out;
+    }
+
     function mergeById(arrA, arrB) {
       const map = new Map();
       for (const item of [...(arrA || []), ...(arrB || [])]) {
@@ -430,11 +465,32 @@
         if (!prev) {
           map.set(item.id, item);
         } else {
-          map.set(item.id, {
+          const repMap = new Map();
+          for (const rep of [...(prev.replies || []), ...(item.replies || [])]) {
+            if (!rep || !rep.id || deletedSet.has(rep.id)) continue;
+            repMap.set(rep.id, rep);
+          }
+          const mergedReplies = Array.from(repMap.values()).sort(
+            (a, b) => (Date.parse(a.createdAt || "") || 0) - (Date.parse(b.createdAt || "") || 0)
+          );
+          const mergedReactions = item.reactions !== undefined
+            ? normalizeReactionsMap(item.reactions)
+            : normalizeReactionsMap(prev.reactions);
+          const prevInter = Date.parse(prev.lastInteractionAt || "") || 0;
+          const itemInter = Date.parse(item.lastInteractionAt || "") || 0;
+          const merged = {
             ...prev,
             ...item,
             hearts: Math.max(prev.hearts || 0, item.hearts || 0)
-          });
+          };
+          if (Object.keys(mergedReactions).length > 0) merged.reactions = mergedReactions;
+          else delete merged.reactions;
+          if (mergedReplies.length > 0) merged.replies = mergedReplies;
+          else delete merged.replies;
+          if (prevInter || itemInter) {
+            merged.lastInteractionAt = new Date(Math.max(prevInter, itemInter)).toISOString();
+          }
+          map.set(item.id, merged);
         }
       }
       return Array.from(map.values()).sort(
@@ -892,12 +948,175 @@
     }
   }
 
+  function normalizeReactionsMap(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    for (const [emoji, authors] of Object.entries(raw)) {
+      const em = String(emoji || "").trim();
+      if (!em || !Array.isArray(authors)) continue;
+      const cleanAuthors = [];
+      const seen = new Set();
+      for (const a of authors) {
+        const name = String(a || "").trim();
+        const low = name.toLowerCase();
+        if (name && !seen.has(low)) {
+          seen.add(low);
+          cleanAuthors.push(name);
+        }
+      }
+      if (cleanAuthors.length > 0) out[em] = cleanAuthors;
+    }
+    return out;
+  }
+
+  function getInteractionKey(kind, itemId) {
+    return `${kind}:${itemId}`;
+  }
+
+  function isEditingInside(container) {
+    const active = document.activeElement;
+    return Boolean(
+      container &&
+      active &&
+      container.contains(active) &&
+      active.matches(".inline-reply-input, .inline-emoji-custom")
+    );
+  }
+
+  function renderItemReactionsHtml(kind, item, showReplyBtn = true) {
+    const key = getInteractionKey(kind, item.id);
+    const rxMap = normalizeReactionsMap(item.reactions);
+    const activeLow = (app.device.authorName || "").trim().toLowerCase();
+    const repliesCount = Array.isArray(item.replies) ? item.replies.length : 0;
+
+    const pillsHtml = Object.entries(rxMap)
+      .map(([emoji, authors]) => {
+        const reacted = Boolean(activeLow && authors.some((a) => a.toLowerCase() === activeLow));
+        const tip = `${emoji}: ${authors.join(", ")}`;
+        return `
+          <button
+            type="button"
+            class="item-react-pill ${reacted ? "reacted-by-me" : ""}"
+            data-react-kind="${escapeHtml(kind)}"
+            data-react-id="${escapeHtml(item.id)}"
+            data-react-emoji="${escapeHtml(emoji)}"
+            title="${escapeHtml(tip)}"
+          >
+            <span>${escapeHtml(emoji)}</span>
+            <span class="react-count">${authors.length}</span>
+          </button>`;
+      })
+      .join("");
+
+    const pickerHtml = app.openPickerKey === key
+      ? `
+        <div class="inline-emoji-picker">
+          ${ITEM_QUICK_EMOJIS.map(
+            (em) => `
+              <button
+                type="button"
+                class="inline-emoji-btn"
+                data-react-kind="${escapeHtml(kind)}"
+                data-react-id="${escapeHtml(item.id)}"
+                data-react-emoji="${escapeHtml(em)}"
+                aria-label="Reaccionar con ${escapeHtml(em)}"
+              >${escapeHtml(em)}</button>`
+          ).join("")}
+          <form class="inline-custom-emoji-form" data-custom-emoji-kind="${escapeHtml(kind)}" data-custom-emoji-id="${escapeHtml(item.id)}">
+            <input type="text" class="inline-emoji-custom" maxlength="8" placeholder="😊" aria-label="Otro emoji" required />
+            <button type="submit" class="inline-emoji-apply" title="Aplicar emoji">✓</button>
+          </form>
+        </div>`
+      : "";
+
+    return `
+      <div class="item-interactions-block">
+        <div class="item-interactions-bar">
+          ${pillsHtml}
+          <button
+            type="button"
+            class="item-action-chip ${app.openPickerKey === key ? "active" : ""}"
+            data-toggle-picker="${escapeHtml(key)}"
+            title="Reaccionar con emoji"
+            aria-label="Reaccionar con emoji"
+          >😊+</button>
+          ${showReplyBtn ? `
+            <button
+              type="button"
+              class="item-action-chip ${app.openReplyKey === key ? "active" : ""}"
+              data-toggle-reply="${escapeHtml(key)}"
+              title="Responder"
+            >💬 ${repliesCount > 0 ? repliesCount : "Responder"}</button>` : ""}
+        </div>
+        ${pickerHtml}
+      </div>`;
+  }
+
+  function renderItemRepliesHtml(kind, item) {
+    const key = getInteractionKey(kind, item.id);
+    const replies = Array.isArray(item.replies) ? item.replies : [];
+    const isReplyOpen = app.openReplyKey === key;
+    if (replies.length === 0 && !isReplyOpen) return "";
+
+    const listHtml = replies
+      .map(
+        (rep) => `
+        <div class="reply-bubble">
+          <div class="reply-head">
+            <span class="reply-author">🌷 ${escapeHtml(rep.author)}</span>
+            <span class="reply-meta-right">
+              <span class="reply-time">${escapeHtml(formatRelativeOrDate(rep.createdAt))}</span>
+              <button
+                type="button"
+                class="reply-del-btn"
+                data-del-reply-kind="${escapeHtml(kind)}"
+                data-del-reply-item="${escapeHtml(item.id)}"
+                data-del-reply-id="${escapeHtml(rep.id)}"
+                title="Eliminar respuesta"
+                aria-label="Eliminar respuesta"
+              >✕</button>
+            </span>
+          </div>
+          <div class="reply-text">${escapeHtml(rep.text)}</div>
+        </div>`
+      )
+      .join("");
+
+    const formHtml = isReplyOpen
+      ? `
+        <form class="inline-reply-form" data-reply-kind="${escapeHtml(kind)}" data-reply-id="${escapeHtml(item.id)}">
+          <input
+            type="text"
+            class="inline-reply-input"
+            data-reply-draft-key="${escapeHtml(key)}"
+            placeholder="Escribe una respuesta..."
+            maxlength="500"
+            value="${escapeHtml(app.replyDrafts[key] || "")}"
+            required
+          />
+          <button type="submit" class="btn-rose btn-reply-send">Enviar</button>
+        </form>`
+      : "";
+
+    return `
+      <div class="item-replies-wrap">
+        ${listHtml}
+        ${formHtml}
+      </div>`;
+  }
+
   function renderMessagesSection() {
     const list = app.shared.messages || [];
     document.getElementById("messagesCountBadge").textContent =
       `${list.length} ${list.length === 1 ? "mensaje" : "mensajes"}`;
 
     const container = document.getElementById("messagesList");
+    if (isEditingInside(container)) {
+      app.deferredRenderMessages = true;
+      return;
+    }
+    app.deferredRenderMessages = false;
+
     if (list.length === 0) {
       container.innerHTML = `<div class="empty-whisper">Aún no hay mensajes escritos. Sé la primera persona en dejar una notita aquí 💌</div>`;
       return;
@@ -916,10 +1135,12 @@
           </div>
           <div class="letter-body">${escapeHtml(m.text)}</div>
           <div class="letter-footer">
+            ${renderItemReactionsHtml("message", m, true)}
             <button type="button" class="delete-link" data-del-msg="${escapeHtml(m.id)}" title="Borrar mensaje">
               Eliminar
             </button>
           </div>
+          ${renderItemRepliesHtml("message", m)}
         </article>`
       )
       .join("");
@@ -951,6 +1172,12 @@
       `${list.length} ${list.length === 1 ? "foto" : "fotos"}`;
 
     const grid = document.getElementById("polaroidGrid");
+    if (isEditingInside(grid)) {
+      app.deferredRenderPhotos = true;
+      return;
+    }
+    app.deferredRenderPhotos = false;
+
     if (list.length === 0) {
       grid.innerHTML = `<div class="empty-whisper" style="grid-column:1/-1;">Nuestro álbum está listo para guardar nuestras primeras fotos juntos o de nuestro día a día 📸</div>`;
       return;
@@ -958,16 +1185,19 @@
 
     grid.innerHTML = list
       .map(
-        (p) => `
+        (p) => {
+          const memSrc = app.photoMemCache.get(p.id);
+          return `
         <div class="polaroid-card">
           <div class="polaroid-frame" data-open-photo="${escapeHtml(p.id)}">
-            <img id="pimg_${escapeHtml(p.id)}" alt="${escapeHtml(p.caption || "Foto")}" loading="lazy" />
+            <img id="pimg_${escapeHtml(p.id)}" ${memSrc ? `src="${escapeHtml(memSrc)}"` : ""} alt="${escapeHtml(p.caption || "Foto")}" loading="lazy" />
           </div>
           ${p.caption ? `<div class="polaroid-caption">“${escapeHtml(p.caption)}”</div>` : ""}
           <div class="polaroid-meta">
             <span>${escapeHtml(p.author)} • ${escapeHtml(formatRelativeOrDate(p.createdAt))}</span>
           </div>
-          <div style="display:flex;justify-content:flex-end;align-items:center;">
+          <div class="polaroid-actions-row">
+            ${renderItemReactionsHtml("photo", p, true)}
             <button
               type="button"
               class="photo-delete-btn"
@@ -980,14 +1210,18 @@
               </svg>
             </button>
           </div>
-        </div>`
+          ${renderItemRepliesHtml("photo", p)}
+        </div>`;
+        }
       )
       .join("");
 
     // Cargar imágenes cifradas de forma asíncrona
     for (const p of list) {
       const imgEl = document.getElementById(`pimg_${p.id}`);
-      if (imgEl) loadAndDecryptPhotoElement(p, imgEl);
+      if (imgEl && !imgEl.getAttribute("src")) {
+        loadAndDecryptPhotoElement(p, imgEl);
+      }
     }
   }
 
@@ -1296,8 +1530,191 @@
       });
     });
 
-    // Eliminar mensajes
-    document.getElementById("messagesList").addEventListener("click", async (e) => {
+  // --- REACCIONES CON EMOJI Y RESPUESTAS EN MENSAJES Y FOTOS ---
+  function refreshSectionByKind(kind) {
+    if (kind === "photo") renderPhotosSection();
+    else renderMessagesSection();
+  }
+
+  function toggleItemReaction(kind, itemId, rawEmoji) {
+    const emoji = String(rawEmoji || "").trim().slice(0, 8);
+    if (!emoji) return;
+
+    requireAuthor(async (author) => {
+      let added = false;
+      const nowIso = new Date().toISOString();
+      const targetProp = kind === "photo" ? "photos" : "messages";
+
+      app.openPickerKey = "";
+      const ok = await mutateSharedState((st) => {
+        const list = st[targetProp] || [];
+        const target = list.find((it) => it.id === itemId);
+        if (!target) return st;
+
+        const rxMap = normalizeReactionsMap(target.reactions);
+        const curAuthors = rxMap[emoji] || [];
+        const authorLow = author.toLowerCase();
+        const exists = curAuthors.some((a) => a.toLowerCase() === authorLow);
+
+        if (exists) {
+          const filtered = curAuthors.filter((a) => a.toLowerCase() !== authorLow);
+          if (filtered.length > 0) rxMap[emoji] = filtered;
+          else delete rxMap[emoji];
+          added = false;
+        } else {
+          rxMap[emoji] = [...curAuthors, author];
+          target.lastInteractionAt = nowIso;
+          st.lastActivityAt = nowIso;
+          added = true;
+        }
+
+        if (Object.keys(rxMap).length > 0) target.reactions = rxMap;
+        else delete target.reactions;
+        return st;
+      }, `Reacción ${emoji}`);
+
+      if (ok && added) {
+        launchEmojiBurst(emoji);
+        reportTelemetry("reaction", `${kind === "photo" ? "Foto" : "Mensaje"} ${emoji}`);
+      }
+    });
+  }
+
+  function addItemReply(kind, itemId, rawText) {
+    const cleanText = String(rawText || "").trim();
+    if (!cleanText) return;
+
+    requireAuthor(async (author) => {
+      const nowIso = new Date().toISOString();
+      const key = getInteractionKey(kind, itemId);
+      const targetProp = kind === "photo" ? "photos" : "messages";
+      const replyObj = {
+        id: uid("rep"),
+        author,
+        text: cleanText,
+        createdAt: nowIso
+      };
+
+      const ok = await mutateSharedState((st) => {
+        const list = st[targetProp] || [];
+        const target = list.find((it) => it.id === itemId);
+        if (!target) return st;
+        const nextReplies = [...(Array.isArray(target.replies) ? target.replies : []), replyObj].slice(-100);
+        target.replies = nextReplies;
+        target.lastInteractionAt = nowIso;
+        st.lastActivityAt = nowIso;
+        return st;
+      }, "Responder");
+
+      if (ok) {
+        delete app.replyDrafts[key];
+        app.openReplyKey = "";
+        refreshSectionByKind(kind);
+        showToast("Respuesta enviada 💬");
+        reportTelemetry("message", `Respuesta a ${kind === "photo" ? "foto" : "mensaje"}`);
+      }
+    });
+  }
+
+  async function deleteItemReply(kind, itemId, replyId) {
+    if (!confirm("¿Eliminar esta respuesta?")) return;
+    const targetProp = kind === "photo" ? "photos" : "messages";
+    await mutateSharedState((st) => {
+      const list = st[targetProp] || [];
+      const target = list.find((it) => it.id === itemId);
+      if (target && Array.isArray(target.replies)) {
+        target.replies = target.replies.filter((r) => r.id !== replyId);
+        if (target.replies.length === 0) delete target.replies;
+      }
+      st.deletedIds = [...(st.deletedIds || []), replyId];
+      return st;
+    }, "Eliminar respuesta");
+  }
+
+  function bindInteractionDelegation(containerEl, kind) {
+    if (!containerEl) return;
+
+    containerEl.addEventListener("click", (e) => {
+      const reactBtn = e.target.closest("[data-react-emoji]");
+      if (reactBtn) {
+        toggleItemReaction(reactBtn.dataset.reactKind || kind, reactBtn.dataset.reactId, reactBtn.dataset.reactEmoji);
+        return;
+      }
+
+      const pickerBtn = e.target.closest("[data-toggle-picker]");
+      if (pickerBtn) {
+        const key = pickerBtn.dataset.togglePicker;
+        app.openPickerKey = app.openPickerKey === key ? "" : key;
+        if (app.openPickerKey) app.openReplyKey = "";
+        refreshSectionByKind(kind);
+        return;
+      }
+
+      const replyBtn = e.target.closest("[data-toggle-reply]");
+      if (replyBtn) {
+        const key = replyBtn.dataset.toggleReply;
+        app.openReplyKey = app.openReplyKey === key ? "" : key;
+        if (app.openReplyKey) app.openPickerKey = "";
+        refreshSectionByKind(kind);
+        if (app.openReplyKey === key) {
+          const inp = containerEl.querySelector(`[data-reply-draft-key="${CSS.escape ? CSS.escape(key) : key}"]`);
+          if (inp) setTimeout(() => inp.focus(), 20);
+        }
+        return;
+      }
+
+      const delRepBtn = e.target.closest("[data-del-reply-id]");
+      if (delRepBtn) {
+        deleteItemReply(
+          delRepBtn.dataset.delReplyKind || kind,
+          delRepBtn.dataset.delReplyItem,
+          delRepBtn.dataset.delReplyId
+        );
+      }
+    });
+
+    containerEl.addEventListener("input", (e) => {
+      const inp = e.target.closest("[data-reply-draft-key]");
+      if (inp) {
+        app.replyDrafts[inp.dataset.replyDraftKey] = inp.value;
+      }
+    });
+
+    containerEl.addEventListener("submit", (e) => {
+      const emojiForm = e.target.closest(".inline-custom-emoji-form");
+      if (emojiForm) {
+        e.preventDefault();
+        const customInp = emojiForm.querySelector(".inline-emoji-custom");
+        const val = customInp ? customInp.value.trim() : "";
+        if (!val) return;
+        toggleItemReaction(emojiForm.dataset.customEmojiKind || kind, emojiForm.dataset.customEmojiId, val);
+        return;
+      }
+
+      const replyForm = e.target.closest(".inline-reply-form");
+      if (replyForm) {
+        e.preventDefault();
+        const replyInp = replyForm.querySelector(".inline-reply-input");
+        const text = replyInp ? replyInp.value.trim() : "";
+        if (!text) return;
+        addItemReply(replyForm.dataset.replyKind || kind, replyForm.dataset.replyId, text);
+      }
+    });
+
+    containerEl.addEventListener("focusout", () => {
+      setTimeout(() => {
+        if (!isEditingInside(containerEl)) {
+          if (kind === "photo" && app.deferredRenderPhotos) renderPhotosSection();
+          if (kind === "message" && app.deferredRenderMessages) renderMessagesSection();
+        }
+      }, 120);
+    });
+  }
+
+    // Reacciones, respuestas y borrado en mensajes y fotos
+    const messagesListEl = document.getElementById("messagesList");
+    bindInteractionDelegation(messagesListEl, "message");
+    messagesListEl.addEventListener("click", async (e) => {
       const delBtn = e.target.closest("[data-del-msg]");
       if (delBtn) {
         const id = delBtn.dataset.delMsg;
@@ -1382,8 +1799,10 @@
       });
     });
 
-    // Interacciones en galería de fotos (ampliar y eliminar)
-    document.getElementById("polaroidGrid").addEventListener("click", async (e) => {
+    // Reacciones, respuestas, ampliación y borrado en galería de fotos
+    const polaroidGridEl = document.getElementById("polaroidGrid");
+    bindInteractionDelegation(polaroidGridEl, "photo");
+    polaroidGridEl.addEventListener("click", async (e) => {
       const openFrame = e.target.closest("[data-open-photo]");
       if (openFrame) {
         const id = openFrame.dataset.openPhoto;
