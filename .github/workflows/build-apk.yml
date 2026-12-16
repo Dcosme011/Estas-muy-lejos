@@ -6,7 +6,7 @@ on:
       release_tag:
         description: Etiqueta de la versión a publicar
         required: false
-        default: v1.0.0
+        default: v1.0.1
   push:
     branches:
       - main
@@ -65,7 +65,7 @@ jobs:
       - name: Publicar en GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.inputs.release_tag || 'v1.0.0' }}
+          TAG: ${{ github.event.inputs.release_tag || 'v1.0.1' }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" EstasMuyLejos.apk --clobber
