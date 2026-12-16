@@ -1258,35 +1258,59 @@
   }
 
   // --- COMPRESIÓN SUAVE DE FOTOS EN NAVEGADOR ---
-  function compressImageFile(file) {
+  function drawAndCompressPhotoSource(source, w0, h0) {
+    if (!w0 || !h0) {
+      throw new Error("No se pudo procesar la imagen seleccionada.");
+    }
+    const MAX_DIM = 1080;
+    let w = w0;
+    let h = h0;
+    if (w > MAX_DIM || h > MAX_DIM) {
+      if (w >= h) {
+        h = Math.round((h * MAX_DIM) / w);
+        w = MAX_DIM;
+      } else {
+        w = Math.round((w * MAX_DIM) / h);
+        h = MAX_DIM;
+      }
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(source, 0, 0, w, h);
+
+    let dataUrl = canvas.toDataURL("image/jpeg", 0.80);
+    if (dataUrl.length > 420000) {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.68);
+    }
+    return dataUrl;
+  }
+
+  async function compressImageFile(file) {
+    if (typeof createImageBitmap === "function") {
+      try {
+        const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+        try {
+          return drawAndCompressPhotoSource(bitmap, bitmap.width, bitmap.height);
+        } finally {
+          if (typeof bitmap.close === "function") bitmap.close();
+        }
+      } catch (_e) {
+        // Fallback con Image() si el navegador no soporta createImageBitmap para este formato
+      }
+    }
+
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
         URL.revokeObjectURL(url);
-        const MAX_DIM = 1080;
-        let w = img.width;
-        let h = img.height;
-        if (w > MAX_DIM || h > MAX_DIM) {
-          if (w >= h) {
-            h = Math.round((h * MAX_DIM) / w);
-            w = MAX_DIM;
-          } else {
-            w = Math.round((w * MAX_DIM) / h);
-            h = MAX_DIM;
-          }
+        try {
+          resolve(drawAndCompressPhotoSource(img, img.naturalWidth || img.width, img.naturalHeight || img.height));
+        } catch (err) {
+          reject(err);
         }
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, w, h);
-
-        let dataUrl = canvas.toDataURL("image/jpeg", 0.80);
-        if (dataUrl.length > 420000) {
-          dataUrl = canvas.toDataURL("image/jpeg", 0.68);
-        }
-        resolve(dataUrl);
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);
@@ -1727,9 +1751,10 @@
       }
     });
 
-    // Subir foto
-    document.getElementById("photoFileInput").addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
+    // Subir foto (cámara directa o galería)
+    async function handlePhotoInputChange(e) {
+      const inputEl = e.currentTarget;
+      const file = inputEl.files?.[0];
       if (!file) return;
       try {
         const dataUrl = await compressImageFile(file);
@@ -1738,9 +1763,14 @@
         document.getElementById("photoPreviewStage").classList.remove("hidden");
       } catch (err) {
         showToast(err.message || "Error leyendo la foto");
+      } finally {
+        inputEl.value = "";
       }
-      e.target.value = "";
-    });
+    }
+
+    const photoCameraInput = document.getElementById("photoCameraInput");
+    if (photoCameraInput) photoCameraInput.addEventListener("change", handlePhotoInputChange);
+    document.getElementById("photoFileInput").addEventListener("change", handlePhotoInputChange);
 
     document.getElementById("btnCancelPhoto").addEventListener("click", () => {
       app.pendingPhotoDataUrl = null;

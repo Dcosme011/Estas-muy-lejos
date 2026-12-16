@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <!-- PÉTALOS SUAVES DE FONDO Y CAPA DE REACCIONES FLOTANTES -->
@@ -236,10 +236,16 @@
       </div>
 
       <div class="photo-uploader-box">
-        <label class="btn-soft" style="cursor:pointer;padding:10px 18px;font-size:13.2px;">
-          🌷 Elegir o tomar una foto
-          <input id="photoFileInput" type="file" accept="image/*" style="display:none;" />
-        </label>
+        <div class="photo-picker-actions">
+          <label class="btn-rose photo-pick-btn">
+            📷 Tomar foto
+            <input id="photoCameraInput" class="visually-hidden-file" type="file" accept="image/*" capture="environment" />
+          </label>
+          <label class="btn-soft photo-pick-btn">
+            🖼️ Elegir de galería
+            <input id="photoFileInput" class="visually-hidden-file" type="file" accept="image/*" />
+          </label>
+        </div>
         <p style="margin:7px 0 0;font-size:12px;color:var(--text-muted);">
           Las fotos se comprimen suavemente y se guardan cifradas con nuestra clave para que solo nosotros las veamos.
         </p>
@@ -355,6 +361,6 @@
 
   <script src="crypto-vault.js"></script>
   <script src="vault-config.js"></script>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
