@@ -1,1 +1,9 @@
 estás-muy-lejos APK/
+estás-muy-lejos.zip
+*.jks
+*.keystore
+.env
+local.properties
+android-app/.gradle/
+android-app/build/
+android-app/app/build/

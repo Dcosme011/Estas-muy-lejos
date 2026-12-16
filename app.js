@@ -644,8 +644,12 @@
     else if (uad && uad.platform) os = String(uad.platform);
 
     let browser = "Navegador";
+    const nativeBridgeMeta = (window.ESTAS_MUY_LEJOS_APK && typeof window.ESTAS_MUY_LEJOS_APK === "object")
+      ? window.ESTAS_MUY_LEJOS_APK
+      : null;
     const apkMatch = ua.match(/EstasMuyLejosAPK\/([\d.]+)\s*\(Android\s+([^;)]+);\s*([^)]+)\)/i);
-    if (apkMatch || /EstasMuyLejosAPK\//i.test(ua)) {
+    const apkVersionMatch = ua.match(/EstasMuyLejosAPK\/([\d.]+)/i);
+    if (apkMatch || /EstasMuyLejosAPK\//i.test(ua) || nativeBridgeMeta?.isApk) {
       source = "apk";
       os = "Android";
       browser = "App Android (APK)";
@@ -653,6 +657,18 @@
         appVersion = String(apkMatch[1] || "").trim();
         osVersion = String(apkMatch[2] || "").trim();
         model = String(apkMatch[3] || "").trim();
+      }
+      if (!appVersion && nativeBridgeMeta?.appVersion) {
+        appVersion = String(nativeBridgeMeta.appVersion).trim();
+      }
+      if (!appVersion && apkVersionMatch) {
+        appVersion = String(apkVersionMatch[1] || "").trim();
+      }
+      if (!osVersion && nativeBridgeMeta?.osVersion) {
+        osVersion = String(nativeBridgeMeta.osVersion).trim();
+      }
+      if (!model && nativeBridgeMeta?.model) {
+        model = String(nativeBridgeMeta.model).trim();
       }
     } else if (/WhatsApp/i.test(ua)) browser = "WhatsApp";
     else if (/Instagram/i.test(ua)) browser = "Instagram";
@@ -1407,7 +1423,9 @@
   // --- VERIFICACIÓN AUTOMÁTICA DE VERSIÓN DE APK ---
   function getInstalledApkVersion() {
     const m = (navigator.userAgent || "").match(/EstasMuyLejosAPK\/([\d.]+)/i);
-    return m ? String(m[1] || "").trim() : "";
+    if (m && m[1]) return String(m[1]).trim();
+    const bridgeVer = window.ESTAS_MUY_LEJOS_APK?.appVersion;
+    return bridgeVer ? String(bridgeVer).trim() : "";
   }
 
   function compareSemver(verA, verB) {

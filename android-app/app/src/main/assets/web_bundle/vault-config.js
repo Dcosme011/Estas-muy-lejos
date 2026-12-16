@@ -1,0 +1,2 @@
+// Configuración sincronizada cifrada extremo a extremo (PBKDF2-HMAC-SHA256)
+window.ENCRYPTED_VAULT_CONFIG = {"v":2,"iv":"iC9QhPU00xTrN7Fk+ToE5A==","ct":"LLcGg5w6s5C/6afD3Evxg3COyCPqnc2J8JDDO/5t6CBYKg8LxE4WqNqw2zbeXyfa6Ln21tSvWvN3MNGQXNZhn/U1N8CWGwG88kjPNMsVPIqRrTvbFlEyXY1XQEbIxrSZ4TzihVnLiLaRVwGjNQCIj/OHcDL/pTQnyxyKd34urur31q7A6NR5vRq3hcrYvOHdAV710b+LkKbTvfW/ZKW/KWIZpS5bvDalDQ==","tag":"30vWAFI6cKZheiI0omds5X6C0c1TRpRL5jsIyxe+h9c="};
