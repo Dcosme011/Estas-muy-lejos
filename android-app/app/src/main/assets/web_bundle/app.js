@@ -518,6 +518,50 @@
     };
   }
 
+  function syncSeenSnapshotToNative() {
+    try {
+      const bridge = window.AndroidVaultBridge;
+      if (!bridge || typeof bridge.onWebSeenSnapshot !== "function") return;
+      const st = app.shared || {};
+      const reactionIds = (Array.isArray(st.reactions) ? st.reactions : [])
+        .map((r) => r && r.id)
+        .filter(Boolean);
+      const messageIds = (Array.isArray(st.messages) ? st.messages : [])
+        .map((m) => m && m.id)
+        .filter(Boolean);
+      const photoIds = (Array.isArray(st.photos) ? st.photos : [])
+        .map((p) => p && p.id)
+        .filter(Boolean);
+      const replyIds = [];
+      const itemReactionKeys = [];
+      for (const item of [...(st.messages || []), ...(st.photos || [])]) {
+        if (!item || !item.id) continue;
+        if (Array.isArray(item.replies)) {
+          for (const rep of item.replies) {
+            if (rep && rep.id) replyIds.push(rep.id);
+          }
+        }
+        if (item.reactions && typeof item.reactions === "object" && !Array.isArray(item.reactions)) {
+          for (const [emoji, authors] of Object.entries(item.reactions)) {
+            if (!emoji || !Array.isArray(authors)) continue;
+            for (const author of authors) {
+              const clean = String(author || "").trim().toLowerCase();
+              if (clean) itemReactionKeys.push(`${item.id}|${emoji}|${clean}`);
+            }
+          }
+        }
+      }
+      bridge.onWebSeenSnapshot(JSON.stringify({
+        reactionIds,
+        messageIds,
+        photoIds,
+        replyIds,
+        itemReactionKeys,
+        lastSeenReactionId: reactionIds[0] || ""
+      }));
+    } catch (_e) {}
+  }
+
   async function fetchRemoteState(announceNewReaction = true) {
     if (!app.unlocked || app.isSyncing) return;
     app.isSyncing = true;
@@ -540,6 +584,7 @@
         const remoteDecrypted = await window.CryptoVault.decryptJson(env, app.keyPair);
         const merged = mergeStates(app.shared, remoteDecrypted);
         app.shared = merged;
+        syncSeenSnapshotToNative();
 
         // Si llegó un cariño nuevo que este dispositivo aún no había visto, animarlo
         const newest = app.shared.reactions[0];
@@ -589,6 +634,7 @@
 
         app.stateSha = putRes.content?.sha || currentSha;
         app.shared = updatedState;
+        syncSeenSnapshotToNative();
         if (app.shared.reactions[0]) {
           app.device.lastSeenReactionId = app.shared.reactions[0].id;
           saveDevicePrefs();

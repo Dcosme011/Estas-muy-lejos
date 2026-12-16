@@ -208,12 +208,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
             if (remember) {
                 repository.prefsStore.setRememberedPin(unlocked.pin)
-                if (_uiState.value.devicePrefs.notificationsEnabled) {
-                    VaultSyncScheduler.schedulePeriodicSync(appContext)
+                val prefs = _uiState.value.devicePrefs
+                if (prefs.notificationsEnabled) {
+                    VaultSyncScheduler.scheduleAll(appContext, fastMode = prefs.fastNotificationsEnabled)
                 }
             } else {
                 repository.prefsStore.setRememberedPin("")
-                VaultSyncScheduler.cancelPeriodicSync(appContext)
+                VaultSyncScheduler.cancelAll(appContext)
             }
 
             val cachedState = repository.loadCachedLocalState(unlocked.keyPair)
@@ -280,7 +281,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         stateSha = null
         viewModelScope.launch {
             repository.prefsStore.clearLockSession()
-            VaultSyncScheduler.cancelPeriodicSync(appContext)
+            VaultSyncScheduler.cancelAll(appContext)
             _uiState.update {
                 it.copy(
                     isUnlocked = false,
@@ -299,8 +300,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setForegroundVisible(visible: Boolean) {
         _uiState.update { it.copy(isForegroundVisible = visible) }
+        val cur = _uiState.value
         if (visible) {
-            val cur = _uiState.value
             if (cur.devicePrefs.useWebOtaMode) {
                 if (cur.devicePrefs.autoCheckOta &&
                     (session != null || cur.devicePrefs.rememberedPin.isNotBlank()) &&
@@ -309,6 +310,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     lastAutoOtaCheckMs = System.currentTimeMillis()
                     checkOtaUpdates(silentIfUpToDate = true)
                 }
+                val activeSession = session
+                if (activeSession != null && cur.devicePrefs.rememberedPin.isNotBlank()) {
+                    viewModelScope.launch {
+                        try {
+                            repository.fetchAndDiffRemoteStateIfModified(activeSession, cur.shared)
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
             } else if (cur.isUnlocked) {
                 syncNow(announceNew = true)
                 val now = System.currentTimeMillis()
@@ -316,6 +326,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     lastReturnPingMs = now
                     reportTelemetry("return", "Volvió a la app")
                 }
+            }
+        } else {
+            if (cur.devicePrefs.rememberedPin.isNotBlank() && cur.devicePrefs.notificationsEnabled) {
+                VaultSyncScheduler.scheduleAll(appContext, fastMode = cur.devicePrefs.fastNotificationsEnabled)
             }
         }
     }
@@ -396,9 +410,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 if (webRememberedPin.isNotBlank() && current.notificationsEnabled) {
-                    VaultSyncScheduler.schedulePeriodicSync(appContext)
+                    VaultSyncScheduler.scheduleAll(appContext, fastMode = current.fastNotificationsEnabled)
                 } else if (webRememberedPin.isBlank()) {
-                    VaultSyncScheduler.cancelPeriodicSync(appContext)
+                    VaultSyncScheduler.cancelAll(appContext)
                 }
 
                 val effectivePin = webRememberedPin.ifBlank { sessionPin.trim() }
@@ -522,6 +536,52 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(showNativeOtaSheet = false) }
     }
 
+    fun onWebSeenSnapshot(snapshotJson: String) {
+        if (snapshotJson.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val obj = JSONObject(snapshotJson)
+                fun readSet(key: String): Set<String> {
+                    val arr = obj.optJSONArray(key) ?: return emptySet()
+                    val out = LinkedHashSet<String>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i, "").trim()
+                        if (s.isNotEmpty()) out.add(s)
+                    }
+                    return out
+                }
+                val prefs = repository.prefsStore.getSnapshot()
+                val rIds = readSet("reactionIds")
+                val mIds = readSet("messageIds")
+                val pIds = readSet("photoIds")
+                val repIds = readSet("replyIds")
+                val itemKeys = readSet("itemReactionKeys")
+                val lastReaction = obj.optString("lastSeenReactionId", "").trim()
+                    .ifEmpty { prefs.lastSeenReactionId }
+
+                repository.prefsStore.updateSeenIds(
+                    reactionIds = prefs.seenReactionIds + rIds,
+                    messageIds = prefs.seenMessageIds + mIds,
+                    photoIds = prefs.seenPhotoIds + pIds,
+                    lastSeenReactionId = lastReaction,
+                    replyIds = prefs.seenReplyIds + repIds,
+                    itemReactionKeys = prefs.seenItemReactionKeys + itemKeys
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun setFastNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.prefsStore.setFastNotificationsEnabled(enabled)
+            val prefs = repository.prefsStore.getSnapshot()
+            if (prefs.notificationsEnabled && prefs.rememberedPin.isNotBlank()) {
+                VaultSyncScheduler.scheduleAll(appContext, fastMode = enabled)
+            }
+        }
+    }
+
     fun setAutoCheckOta(enabled: Boolean) {
         viewModelScope.launch {
             repository.prefsStore.setAutoCheckOta(enabled)
@@ -555,10 +615,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 photos = photos
             )
             val pin = repository.prefsStore.getSnapshot().rememberedPin
+            val fastMode = repository.prefsStore.getSnapshot().fastNotificationsEnabled
             if (enabled && pin.isNotBlank()) {
-                VaultSyncScheduler.schedulePeriodicSync(appContext)
+                VaultSyncScheduler.scheduleAll(appContext, fastMode = fastMode)
             } else {
-                VaultSyncScheduler.cancelPeriodicSync(appContext)
+                VaultSyncScheduler.cancelAll(appContext)
             }
         }
     }
@@ -1159,10 +1220,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 photos = notifyPhotos
             )
 
+            val fastMode = _uiState.value.devicePrefs.fastNotificationsEnabled
             if (notificationsEnabled && _uiState.value.devicePrefs.rememberedPin.isNotBlank()) {
-                VaultSyncScheduler.schedulePeriodicSync(appContext)
+                VaultSyncScheduler.scheduleAll(appContext, fastMode = fastMode)
             } else {
-                VaultSyncScheduler.cancelPeriodicSync(appContext)
+                VaultSyncScheduler.cancelAll(appContext)
             }
 
             val cleanToken = newGithubToken.trim()
@@ -1224,7 +1286,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val prefs = repository.prefsStore.getSnapshot()
             if (prefs.rememberedPin.isNotBlank() && prefs.notificationsEnabled) {
-                VaultSyncScheduler.schedulePeriodicSync(appContext)
+                VaultSyncScheduler.scheduleAll(appContext, fastMode = prefs.fastNotificationsEnabled)
                 VaultSyncScheduler.runImmediateSyncCheck(appContext)
             }
             showToast("Notificaciones activadas 🌹")

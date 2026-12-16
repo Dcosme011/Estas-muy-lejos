@@ -342,7 +342,8 @@ private class AndroidVaultJsBridge(
     private val getDevicePrefs: () -> DevicePrefs,
     private val onWebPrefsChangedCallback: (deviceJson: String, sessionPin: String) -> Unit,
     private val onWebUiStateChangedCallback: (unlocked: Boolean, reactionsCount: Int, messagesCount: Int, photosCount: Int, neglectLevel: Int) -> Unit,
-    private val onFileInputClickedCallback: (captureRequested: Boolean, captureMode: String) -> Unit
+    private val onFileInputClickedCallback: (captureRequested: Boolean, captureMode: String) -> Unit,
+    private val onWebSeenSnapshotCallback: (snapshotJson: String) -> Unit
 ) {
     @JavascriptInterface
     fun getBootstrapStateJson(): String {
@@ -385,6 +386,11 @@ private class AndroidVaultJsBridge(
     fun onFileInputClicked(captureRequested: Boolean, captureMode: String) {
         onFileInputClickedCallback(captureRequested, captureMode)
     }
+
+    @JavascriptInterface
+    fun onWebSeenSnapshot(snapshotJson: String) {
+        onWebSeenSnapshotCallback(snapshotJson)
+    }
 }
 
 private fun AppTab.toWebTabKey(): String = when (this) {
@@ -415,13 +421,15 @@ fun WebOtaHostScreen(
     onWebUiStateChanged: (unlocked: Boolean, reactionsCount: Int, messagesCount: Int, photosCount: Int, neglectLevel: Int) -> Unit,
     onCheckOtaNow: () -> Unit,
     onOpenNativeControlSheet: () -> Unit,
-    onConsumeScrollTarget: () -> Unit
+    onConsumeScrollTarget: () -> Unit,
+    onWebSeenSnapshot: (String) -> Unit
 ) {
     val palette = LocalRomanticPalette.current
     val context = LocalContext.current
     val latestPrefs by rememberUpdatedState(devicePrefs)
     val latestOnWebPrefsSynced by rememberUpdatedState(onWebPrefsSynced)
     val latestOnWebUiStateChanged by rememberUpdatedState(onWebUiStateChanged)
+    val latestOnWebSeenSnapshot by rememberUpdatedState(onWebSeenSnapshot)
     val latestActiveTab by rememberUpdatedState(activeTab)
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -575,6 +583,9 @@ fun WebOtaHostScreen(
                                 onFileInputClickedCallback = { captureRequested, _ ->
                                     lastFileInputCapture.set(captureRequested)
                                     lastFileInputClickMs.set(System.currentTimeMillis())
+                                },
+                                onWebSeenSnapshotCallback = { snapshotJson ->
+                                    latestOnWebSeenSnapshot(snapshotJson)
                                 }
                             ),
                             "AndroidVaultBridge"

@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.notifications.AppForegroundState
 import com.example.notifications.VaultNotificationHelper
 import com.example.ui.VaultViewModel
 import com.example.ui.screens.MainVaultRoute
@@ -38,11 +39,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppForegroundState.isForeground.set(true)
+        VaultNotificationHelper.cancelAll(applicationContext)
         viewModel.setForegroundVisible(true)
     }
 
     override fun onPause() {
         super.onPause()
+        AppForegroundState.isForeground.set(false)
         viewModel.setForegroundVisible(false)
     }
 

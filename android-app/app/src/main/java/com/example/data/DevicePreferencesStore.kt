@@ -38,7 +38,9 @@ data class DevicePrefs(
     val deviceId: String = "",
     val useWebOtaMode: Boolean = true,
     val autoCheckOta: Boolean = true,
-    val otaBranch: String = "main"
+    val otaBranch: String = "main",
+    val fastNotificationsEnabled: Boolean = true,
+    val lastStateEtag: String = ""
 )
 
 class DevicePreferencesStore(private val context: Context) {
@@ -65,6 +67,8 @@ class DevicePreferencesStore(private val context: Context) {
         val USE_WEB_OTA_MODE = booleanPreferencesKey("use_web_ota_mode")
         val AUTO_CHECK_OTA = booleanPreferencesKey("auto_check_ota")
         val OTA_BRANCH = stringPreferencesKey("ota_branch")
+        val FAST_NOTIFICATIONS_ENABLED = booleanPreferencesKey("fast_notifications_enabled")
+        val LAST_STATE_ETAG = stringPreferencesKey("last_state_etag")
     }
 
     val prefsFlow: Flow<DevicePrefs> = context.vaultDataStore.data.map { p ->
@@ -89,7 +93,9 @@ class DevicePreferencesStore(private val context: Context) {
             deviceId = p[Keys.DEVICE_ID] ?: "",
             useWebOtaMode = p[Keys.USE_WEB_OTA_MODE] ?: true,
             autoCheckOta = p[Keys.AUTO_CHECK_OTA] ?: true,
-            otaBranch = (p[Keys.OTA_BRANCH] ?: "main").ifBlank { "main" }
+            otaBranch = (p[Keys.OTA_BRANCH] ?: "main").ifBlank { "main" },
+            fastNotificationsEnabled = p[Keys.FAST_NOTIFICATIONS_ENABLED] ?: true,
+            lastStateEtag = p[Keys.LAST_STATE_ETAG] ?: ""
         )
     }
 
@@ -185,5 +191,13 @@ class DevicePreferencesStore(private val context: Context) {
         context.vaultDataStore.edit {
             it[Keys.REMEMBERED_PIN] = ""
         }
+    }
+
+    suspend fun setFastNotificationsEnabled(enabled: Boolean) {
+        context.vaultDataStore.edit { it[Keys.FAST_NOTIFICATIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setLastStateEtag(etag: String) {
+        context.vaultDataStore.edit { it[Keys.LAST_STATE_ETAG] = etag.trim() }
     }
 }

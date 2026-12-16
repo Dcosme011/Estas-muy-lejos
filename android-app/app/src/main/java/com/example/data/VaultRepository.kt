@@ -117,7 +117,33 @@ class VaultRepository(
     ): SyncDiffResult = withContext(Dispatchers.IO) {
         val prefs = prefsStore.getSnapshot()
         val file = github.getFile(session.repoConfig, STATE_PATH)
+        diffFromRemoteFile(session, localState, prefs, file, isBackgroundCheck)
+    }
 
+    suspend fun fetchAndDiffRemoteStateIfModified(
+        session: UnlockedSession,
+        localState: SharedVaultState
+    ): SyncDiffResult? = withContext(Dispatchers.IO) {
+        val prefs = prefsStore.getSnapshot()
+        if (!prefs.hasNotificationBaseline || prefs.lastStateEtag.isBlank()) {
+            return@withContext fetchAndDiffRemoteState(session, localState, isBackgroundCheck = true)
+        }
+        when (val cond = github.getFileIfModified(session.repoConfig, STATE_PATH, prefs.lastStateEtag)) {
+            is GitHubConditionalResult.NotModified -> null
+            is GitHubConditionalResult.NotFound ->
+                diffFromRemoteFile(session, localState, prefs, null, isBackgroundCheck = true)
+            is GitHubConditionalResult.Modified ->
+                diffFromRemoteFile(session, localState, prefs, cond.file, isBackgroundCheck = true)
+        }
+    }
+
+    private suspend fun diffFromRemoteFile(
+        session: UnlockedSession,
+        localState: SharedVaultState,
+        prefs: DevicePrefs,
+        file: GitHubFileResult?,
+        isBackgroundCheck: Boolean
+    ): SyncDiffResult {
         val merged: SharedVaultState
         val newSha: String?
 
@@ -133,6 +159,9 @@ class VaultRepository(
             merged = initialState
             prefsStore.setCachedEncryptedStateEnvelope(env.toJsonString())
         } else {
+            if (file.etag.isNotBlank()) {
+                prefsStore.setLastStateEtag(file.etag)
+            }
             newSha = file.sha
             val env = EncryptedEnvelope.fromJsonString(file.text)
             val remoteJson = CryptoVault.decryptJsonString(env, session.keyPair)
@@ -239,7 +268,7 @@ class VaultRepository(
             itemReactionKeys = allItemReactionKeys
         )
 
-        SyncDiffResult(
+        return SyncDiffResult(
             state = merged,
             stateSha = newSha,
             newReactionsFromPartner = newReactions,

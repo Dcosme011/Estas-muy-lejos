@@ -2,8 +2,10 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -103,6 +105,33 @@ fun MainVaultRoute(viewModel: VaultViewModel) {
     var hasNotificationPermission by remember {
         mutableStateOf(VaultNotificationHelper.hasNotificationPermission(context))
     }
+    var isBatteryUnrestricted by remember {
+        mutableStateOf(VaultNotificationHelper.isIgnoringBatteryOptimizations(context))
+    }
+
+    val batterySettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        isBatteryUnrestricted = VaultNotificationHelper.isIgnoringBatteryOptimizations(context)
+    }
+
+    val requestIgnoreBatteryOptimizations: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${context.packageName}")
+                )
+                batterySettingsLauncher.launch(intent)
+            } catch (_: Exception) {
+                try {
+                    batterySettingsLauncher.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                } catch (_: Exception) {
+                }
+            }
+        }
+        isBatteryUnrestricted = VaultNotificationHelper.isIgnoringBatteryOptimizations(context)
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -183,22 +212,29 @@ fun MainVaultRoute(viewModel: VaultViewModel) {
             onWebUiStateChanged = viewModel::onWebUiStateChanged,
             onCheckOtaNow = { viewModel.checkOtaUpdates(silentIfUpToDate = false) },
             onOpenNativeControlSheet = viewModel::openNativeOtaSheet,
-            onConsumeScrollTarget = viewModel::consumeWebScrollTarget
+            onConsumeScrollTarget = viewModel::consumeWebScrollTarget,
+            onWebSeenSnapshot = viewModel::onWebSeenSnapshot
         )
 
         if (state.showNativeOtaSheet) {
+            LaunchedEffect(Unit) {
+                isBatteryUnrestricted = VaultNotificationHelper.isIgnoringBatteryOptimizations(context)
+            }
             NativeOtaControlSheet(
                 otaInfo = state.otaInfo,
                 isCheckingOta = state.isCheckingOta,
                 lastOtaMessage = state.lastOtaMessage,
                 devicePrefs = state.devicePrefs,
                 hasNotificationPermission = hasNotificationPermission,
+                isBatteryUnrestricted = isBatteryUnrestricted,
                 onCheckOtaNow = { viewModel.checkOtaUpdates(silentIfUpToDate = false) },
                 onResetOtaBundle = viewModel::resetOtaToBundled,
                 onToggleAutoCheckOta = viewModel::setAutoCheckOta,
                 onToggleUseWebOtaMode = viewModel::setUseWebOtaMode,
                 onRequestNotificationPermission = requestNotificationPermission,
                 onUpdateNotificationSettings = viewModel::updateNotificationSettingsQuick,
+                onToggleFastNotifications = viewModel::setFastNotificationsEnabled,
+                onRequestIgnoreBatteryOptimizations = requestIgnoreBatteryOptimizations,
                 onTestNotification = viewModel::triggerTestNotification,
                 onDismiss = viewModel::closeNativeOtaSheet
             )

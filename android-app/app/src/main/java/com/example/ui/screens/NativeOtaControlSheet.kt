@@ -14,6 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Restore
@@ -59,12 +61,15 @@ fun NativeOtaControlSheet(
     lastOtaMessage: String?,
     devicePrefs: DevicePrefs,
     hasNotificationPermission: Boolean,
+    isBatteryUnrestricted: Boolean,
     onCheckOtaNow: () -> Unit,
     onResetOtaBundle: () -> Unit,
     onToggleAutoCheckOta: (Boolean) -> Unit,
     onToggleUseWebOtaMode: (Boolean) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onUpdateNotificationSettings: (enabled: Boolean, reactions: Boolean, messages: Boolean, photos: Boolean) -> Unit,
+    onToggleFastNotifications: (Boolean) -> Unit,
+    onRequestIgnoreBatteryOptimizations: () -> Unit,
     onTestNotification: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -231,11 +236,14 @@ fun NativeOtaControlSheet(
                 title = "Avisos en segundo plano",
                 subtitle = if (devicePrefs.rememberedPin.isBlank()) {
                     "Requiere desbloquear marcando \"Recordar\""
-                } else if (devicePrefs.lastBackgroundSyncMs > 0L) {
-                    val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-                    "Última revisión automática: ${timeFmt.format(Date(devicePrefs.lastBackgroundSyncMs))}"
                 } else {
-                    "Revisa automáticamente cada 15 min aunque la app esté cerrada"
+                    val modeLabel = if (devicePrefs.fastNotificationsEnabled) "cada ~2–3 min" else "cada 15 min"
+                    if (devicePrefs.lastBackgroundSyncMs > 0L) {
+                        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+                        "Modo $modeLabel • Última revisión: ${timeFmt.format(Date(devicePrefs.lastBackgroundSyncMs))}"
+                    } else {
+                        "Revisa automáticamente $modeLabel aunque la app esté cerrada"
+                    }
                 },
                 checked = devicePrefs.notificationsEnabled,
                 onCheckedChange = { enabled ->
@@ -249,6 +257,80 @@ fun NativeOtaControlSheet(
             )
 
             if (devicePrefs.notificationsEnabled) {
+                NativeControlToggleRow(
+                    title = "Revisión rápida (~2 min)",
+                    subtitle = "Usa alarma resistente a reposo y 0 datos cuando no hay cambios",
+                    checked = devicePrefs.fastNotificationsEnabled,
+                    onCheckedChange = onToggleFastNotifications
+                )
+
+                if (!isBatteryUnrestricted) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.roseLight.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, palette.borderRose)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Evita que Android congele los avisos 30–60 min cuando bloqueas la pantalla.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                            OutlinedButton(
+                                onClick = onRequestIgnoreBatteryOptimizations,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, palette.rosePrimary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .testTag("sheet_battery_unrestricted_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BatteryChargingFull,
+                                    contentDescription = "Batería sin restricciones",
+                                    tint = palette.roseDeep,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("⚡ Permitir batería sin restricciones", color = palette.roseDeep)
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.surfaceSoft,
+                        border = BorderStroke(1.dp, palette.borderSoft)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                tint = palette.roseDeep,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "✓ Batería sin restricciones (avisos puntuales activos)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textMain
+                            )
+                        }
+                    }
+                }
+
                 NativeControlToggleRow(
                     title = "Cariños y reacciones con emojis 🌹",
                     subtitle = null,

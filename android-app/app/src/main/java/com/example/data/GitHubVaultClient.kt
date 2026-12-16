@@ -15,8 +15,15 @@ import java.util.concurrent.TimeUnit
 
 data class GitHubFileResult(
     val sha: String,
-    val text: String
+    val text: String,
+    val etag: String = ""
 )
+
+sealed class GitHubConditionalResult {
+    data object NotModified : GitHubConditionalResult()
+    data object NotFound : GitHubConditionalResult()
+    data class Modified(val file: GitHubFileResult) : GitHubConditionalResult()
+}
 
 class GitHubConflictException(message: String) : IOException(message)
 
@@ -90,6 +97,7 @@ class GitHubVaultClient(
                 throw GitHubApiException(res.code, "Error al sincronizar (${res.code})")
             }
             val json = JSONObject(bodyStr)
+            val etag = res.header("ETag").orEmpty()
             val sha = json.optString("sha", "")
             val rawContent = json.optString("content", "")
             val text = if (rawContent.isNotEmpty()) {
@@ -102,7 +110,55 @@ class GitHubVaultClient(
                     ""
                 }
             }
-            GitHubFileResult(sha = sha, text = text)
+            GitHubFileResult(sha = sha, text = text, etag = etag)
+        }
+    }
+
+    suspend fun getFileIfModified(
+        cfg: VaultRepoConfig,
+        path: String,
+        ifNoneMatchEtag: String?,
+        branchOverride: String? = null
+    ): GitHubConditionalResult = withContext(Dispatchers.IO) {
+        val branch = branchOverride ?: cfg.branch
+        val encodedBranch = URLEncoder.encode(branch, "UTF-8")
+        val url = "https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/$path" +
+            "?ref=$encodedBranch"
+
+        executeWithTokenFallback(
+            primaryToken = cfg.token,
+            buildRequest = { token ->
+                val builder = Request.Builder()
+                    .url(url)
+                    .addGitHubHeaders(token)
+                    .header("Cache-Control", "no-cache")
+                if (!ifNoneMatchEtag.isNullOrBlank()) {
+                    builder.header("If-None-Match", ifNoneMatchEtag)
+                }
+                builder.get().build()
+            }
+        ) { res, usedToken ->
+            if (res.code == 304) return@executeWithTokenFallback GitHubConditionalResult.NotModified
+            if (res.code == 404) return@executeWithTokenFallback GitHubConditionalResult.NotFound
+            val bodyStr = res.body?.string().orEmpty()
+            if (!res.isSuccessful) {
+                throw GitHubApiException(res.code, "Error al sincronizar (${res.code})")
+            }
+            val json = JSONObject(bodyStr)
+            val etag = res.header("ETag").orEmpty()
+            val sha = json.optString("sha", "")
+            val rawContent = json.optString("content", "")
+            val text = if (rawContent.isNotEmpty()) {
+                String(Base64Codec.decode(rawContent), Charsets.UTF_8)
+            } else {
+                val gitUrl = json.optString("git_url", "")
+                if (gitUrl.isNotEmpty()) {
+                    fetchBlobText(usedToken, gitUrl)
+                } else {
+                    ""
+                }
+            }
+            GitHubConditionalResult.Modified(GitHubFileResult(sha = sha, text = text, etag = etag))
         }
     }
 
