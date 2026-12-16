@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Estás muy lejos</string>
+    <string name="offline_title">Sin conexión</string>
+    <string name="offline_sub">Revisa tu internet para sincronizar nuestro rincón</string>
+    <string name="retry_btn">Reintentar</string>
+</resources>

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <!-- PÉTALOS SUAVES DE FONDO Y CAPA DE REACCIONES FLOTANTES -->
@@ -98,6 +98,9 @@
       </button>
 
       <div class="topbar-actions">
+        <button id="btnDownloadApp" type="button" class="btn-soft" title="Descargar aplicación para Android">
+          📲 App
+        </button>
         <button id="btnSyncNow" type="button" class="btn-soft" title="Sincronizar nuevos mensajes, fotos y cariños">
           <span id="syncDot" class="sync-dot"></span>
           <span id="syncStatusText">Sincronizado</span>
@@ -356,11 +359,48 @@
     </div>
   </div>
 
+  <!-- MODAL DESCARGAR APP ANDROID (OPCIÓN 1: GITHUB RELEASES) -->
+  <div id="downloadAppModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+        <h3 style="margin:0;">📲 Instalar «Estás muy lejos»</h3>
+        <span id="apkVersionBadge" class="section-badge">Android • v1.0.0</span>
+      </div>
+      <p style="margin:0 0 14px;font-size:13.2px;color:var(--text-secondary);">
+        Descarga nuestra aplicación directa para celular Android y llévala en tu pantalla principal sin abrir el navegador.
+      </p>
+
+      <a
+        id="apkDownloadLink"
+        class="btn-rose"
+        href="https://github.com/Dcosme011/Estas-muy-lejos/releases/latest/download/EstasMuyLejos.apk"
+        download="EstasMuyLejos.apk"
+        style="text-decoration:none;width:100%;"
+      >
+        ⬇️ Descargar APK para Android
+      </a>
+
+      <ol class="apk-modal-steps">
+        <li>Toca <strong>Descargar APK para Android</strong> y espera a que termine.</li>
+        <li>Abre el archivo <strong>EstasMuyLejos.apk</strong> desde tus descargas.</li>
+        <li>Si Android lo solicita, activa <em>“Permitir desde esta fuente”</em> y presiona <strong>Instalar</strong>.</li>
+      </ol>
+
+      <div id="iosInstallHint" class="apk-ios-note">
+        🍏 <strong>¿Usas iPhone?</strong> iOS no instala archivos <code>.apk</code>. En Safari toca el botón <strong>Compartir ⬆️</strong> y selecciona <strong>«Agregar a pantalla de inicio»</strong>.
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;margin-top:14px;">
+        <button type="button" class="btn-soft" data-close-modal="downloadAppModal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- NOTIFICACIONES -->
   <div id="toastWrap" class="toast-wrap"></div>
 
   <script src="crypto-vault.js"></script>
   <script src="vault-config.js"></script>
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

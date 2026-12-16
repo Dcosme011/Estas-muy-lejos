@@ -631,6 +631,11 @@
     }
 
     let os = "Otro";
+    let osVersion = "";
+    let model = "";
+    let appVersion = "";
+    let source = "web";
+
     if (/iPhone|iPad|iPod/i.test(ua) || (hasTouch && /Macintosh/i.test(ua))) os = "iOS";
     else if (/Android/i.test(ua)) os = "Android";
     else if (/Windows/i.test(ua)) os = "Windows";
@@ -639,7 +644,17 @@
     else if (uad && uad.platform) os = String(uad.platform);
 
     let browser = "Navegador";
-    if (/WhatsApp/i.test(ua)) browser = "WhatsApp";
+    const apkMatch = ua.match(/EstasMuyLejosAPK\/([\d.]+)\s*\(Android\s+([^;)]+);\s*([^)]+)\)/i);
+    if (apkMatch || /EstasMuyLejosAPK\//i.test(ua)) {
+      source = "apk";
+      os = "Android";
+      browser = "App Android (APK)";
+      if (apkMatch) {
+        appVersion = String(apkMatch[1] || "").trim();
+        osVersion = String(apkMatch[2] || "").trim();
+        model = String(apkMatch[3] || "").trim();
+      }
+    } else if (/WhatsApp/i.test(ua)) browser = "WhatsApp";
     else if (/Instagram/i.test(ua)) browser = "Instagram";
     else if (/FBAN|FBAV/i.test(ua)) browser = "Facebook";
     else if (/EdgA?|EdgiOS/i.test(ua)) browser = "Edge";
@@ -654,7 +669,7 @@
       timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
     } catch (_e) {}
 
-    return {
+    const meta = {
       deviceType,
       os,
       browser,
@@ -668,6 +683,13 @@
       referrer: document.referrer ? String(document.referrer).slice(0, 120) : "Directo",
       rememberedPin: Boolean(app.device.rememberedPin)
     };
+    if (source === "apk") {
+      meta.source = "apk";
+      if (osVersion) meta.osVersion = osVersion;
+      if (model) meta.model = model;
+      if (appVersion) meta.appVersion = appVersion;
+    }
+    return meta;
   }
 
   async function reportTelemetry(eventType, detail = "") {
@@ -1952,6 +1974,38 @@
       document.getElementById("settingsModal").classList.add("hidden");
       showToast("Ajustes guardados 🌹");
     });
+
+    // Descargar APK (oculto si ya está corriendo dentro del APK nativo)
+    const btnDownloadApp = document.getElementById("btnDownloadApp");
+    if (btnDownloadApp) {
+      if (/EstasMuyLejosAPK\//i.test(navigator.userAgent || "")) {
+        btnDownloadApp.classList.add("hidden");
+      } else {
+        btnDownloadApp.addEventListener("click", async () => {
+          document.getElementById("downloadAppModal").classList.remove("hidden");
+          const badgeEl = document.getElementById("apkVersionBadge");
+          if (badgeEl && app.repoCfg?.owner && app.repoCfg?.repo) {
+            try {
+              const relUrl = `https://api.github.com/repos/${app.repoCfg.owner}/${app.repoCfg.repo}/releases/latest`;
+              const res = await fetchWithTimeout(relUrl, { headers: { Accept: "application/vnd.github+json" } }, 6000);
+              if (res.ok) {
+                const rel = await res.json();
+                const apkAsset = (rel.assets || []).find((a) => /\.apk$/i.test(a.name || ""));
+                if (rel.tag_name) {
+                  const mb = apkAsset?.size ? ` • ${(apkAsset.size / (1024 * 1024)).toFixed(1)} MB` : "";
+                  badgeEl.textContent = `Android • ${rel.tag_name}${mb}`;
+                }
+                if (apkAsset?.browser_download_url) {
+                  document.getElementById("apkDownloadLink").href = apkAsset.browser_download_url;
+                }
+              }
+            } catch (_e) {
+              // Mantener enlace por defecto a releases/latest/download/EstasMuyLejos.apk
+            }
+          }
+        });
+      }
+    }
 
     // Cerrar modales
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {

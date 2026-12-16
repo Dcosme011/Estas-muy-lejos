@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rose_bg">#FDF7F9</color>
+    <color name="rose_primary">#C76B84</color>
+    <color name="rose_deep">#8E4157</color>
+    <color name="rose_text">#482B34</color>
+</resources>

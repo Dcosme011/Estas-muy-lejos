@@ -1,0 +1,76 @@
+name: Compilar y publicar APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Etiqueta de la versión a publicar
+        required: false
+        default: v1.0.0
+  push:
+    branches:
+      - main
+    paths:
+      - android-app/**
+      - .github/workflows/build-apk.yml
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configurar Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Generar llave de firma para release
+        run: |
+          PASS=$(openssl rand -hex 16)
+          echo "SIGNING_STORE_FILE=/tmp/release.keystore" >> "$GITHUB_ENV"
+          echo "SIGNING_STORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY_ALIAS=estasmylejos" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          keytool -genkeypair -v \
+            -keystore /tmp/release.keystore \
+            -storetype PKCS12 \
+            -storepass "$PASS" \
+            -alias estasmylejos \
+            -keypass "$PASS" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=EstasMuyLejos, O=Dcosme, C=CO"
+
+      - name: Compilar APK Release
+        run: |
+          gradle --project-dir android-app assembleRelease --no-daemon
+          cp android-app/app/build/outputs/apk/release/app-release.apk EstasMuyLejos.apk
+          ls -lh EstasMuyLejos.apk
+
+      - name: Publicar en GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.release_tag || 'v1.0.0' }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" EstasMuyLejos.apk --clobber
+          else
+            gh release create "$TAG" EstasMuyLejos.apk \
+              --title "Estás muy lejos ($TAG)" \
+              --notes "Aplicación Android oficial conectada en vivo con tu rincón privado."
+          fi
