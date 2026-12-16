@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=5" />
 </head>
 <body>
   <!-- PÉTALOS SUAVES DE FONDO Y CAPA DE REACCIONES FLOTANTES -->
@@ -87,6 +87,23 @@
     <div id="neglectNotice" class="neglect-notice hidden" role="status" aria-live="polite">
       <span aria-hidden="true">💔</span>
       <p>Sitio en decadencia :(.</p>
+    </div>
+
+    <div id="apkUpdateBanner" class="apk-update-banner hidden" role="status" aria-live="polite">
+      <div class="apk-update-copy">
+        <strong>✨ Nueva versión de la app (<span id="apkLatestVersionText">v1.0.0</span>)</strong>
+        <span id="apkUpdateSubText">Tienes instalada la v1.0.0. Actualiza para obtener las mejoras nativas.</span>
+      </div>
+      <div class="apk-update-actions">
+        <a
+          id="apkUpdateLink"
+          class="btn-rose apk-update-btn"
+          href="https://github.com/Dcosme011/Estas-muy-lejos/releases/latest/download/EstasMuyLejos.apk"
+          target="_blank"
+          rel="noopener"
+        >⬇️ Actualizar</a>
+        <button id="btnDismissApkUpdate" type="button" class="apk-update-dismiss" title="Ocultar aviso" aria-label="Ocultar aviso">✕</button>
+      </div>
     </div>
 
     <!-- BARRA SUPERIOR -->
@@ -293,6 +310,11 @@
           <label for="authorNameInput">Crear nuevo nombre o apodo</label>
           <input id="authorNameInput" type="text" placeholder="" maxlength="32" required />
         </div>
+        <div id="apkInstalledVersionRow" class="apk-version-info-box hidden">
+          <span id="apkInstalledVersionText">📲 App instalada: v1.0.0</span>
+          <a id="apkSettingsUpdateLink" class="btn-soft hidden" href="https://github.com/Dcosme011/Estas-muy-lejos/releases/latest/download/EstasMuyLejos.apk" target="_blank" rel="noopener" style="text-decoration:none;padding:5px 11px;font-size:11.5px;">⬇️ Actualizar</a>
+        </div>
+
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button type="button" class="btn-soft" data-close-modal="identityModal">Cancelar</button>
           <button type="submit" class="btn-rose">Crear y usar</button>
@@ -342,6 +364,11 @@
           </p>
         </div>
 
+        <div id="apkInstalledVersionRow" class="apk-version-info-box hidden">
+          <span id="apkInstalledVersionText">📲 App instalada: v1.0.0</span>
+          <a id="apkSettingsUpdateLink" class="btn-soft hidden" href="https://github.com/Dcosme011/Estas-muy-lejos/releases/latest/download/EstasMuyLejos.apk" target="_blank" rel="noopener" style="text-decoration:none;padding:5px 11px;font-size:11.5px;">⬇️ Actualizar</a>
+        </div>
+
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button type="button" class="btn-soft" data-close-modal="settingsModal">Cerrar</button>
           <button type="submit" class="btn-rose">Guardar cambios</button>
@@ -386,10 +413,6 @@
         <li>Si Android lo solicita, activa <em>“Permitir desde esta fuente”</em> y presiona <strong>Instalar</strong>.</li>
       </ol>
 
-      <div id="iosInstallHint" class="apk-ios-note">
-        🍏 <strong>¿Usas iPhone?</strong> iOS no instala archivos <code>.apk</code>. En Safari toca el botón <strong>Compartir ⬆️</strong> y selecciona <strong>«Agregar a pantalla de inicio»</strong>.
-      </div>
-
       <div style="display:flex;justify-content:flex-end;margin-top:14px;">
         <button type="button" class="btn-soft" data-close-modal="downloadAppModal">Cerrar</button>
       </div>
@@ -401,6 +424,6 @@
 
   <script src="crypto-vault.js"></script>
   <script src="vault-config.js"></script>
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

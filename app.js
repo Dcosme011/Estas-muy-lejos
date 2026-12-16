@@ -1404,6 +1404,79 @@
     }
   }
 
+  // --- VERIFICACIÓN AUTOMÁTICA DE VERSIÓN DE APK ---
+  function getInstalledApkVersion() {
+    const m = (navigator.userAgent || "").match(/EstasMuyLejosAPK\/([\d.]+)/i);
+    return m ? String(m[1] || "").trim() : "";
+  }
+
+  function compareSemver(verA, verB) {
+    const a = String(verA || "").replace(/^[vV]/, "").split(".").map((n) => parseInt(n, 10) || 0);
+    const b = String(verB || "").replace(/^[vV]/, "").split(".").map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(a.length, b.length, 3);
+    for (let i = 0; i < len; i++) {
+      const va = a[i] || 0;
+      const vb = b[i] || 0;
+      if (va > vb) return 1;
+      if (va < vb) return -1;
+    }
+    return 0;
+  }
+
+  async function fetchLatestApkReleaseInfo() {
+    const owner = app.repoCfg?.owner || "Dcosme011";
+    const repo = app.repoCfg?.repo || "Estas-muy-lejos";
+    const relUrl = `https://api.github.com/repos/${owner}/${repo}/releases/latest`;
+    const res = await fetchWithTimeout(relUrl, { headers: { Accept: "application/vnd.github+json" } }, 6000);
+    if (!res.ok) return null;
+    const rel = await res.json();
+    const apkAsset = (rel.assets || []).find((a) => /\.apk$/i.test(a.name || ""));
+    return {
+      tag: rel.tag_name || "",
+      size: apkAsset?.size || 0,
+      downloadUrl: apkAsset?.browser_download_url || ""
+    };
+  }
+
+  async function checkForApkUpdate() {
+    const installed = getInstalledApkVersion();
+    if (!installed) return;
+
+    const row = document.getElementById("apkInstalledVersionRow");
+    const rowText = document.getElementById("apkInstalledVersionText");
+    const settingsUpd = document.getElementById("apkSettingsUpdateLink");
+    const banner = document.getElementById("apkUpdateBanner");
+
+    if (row) row.classList.remove("hidden");
+    if (rowText) rowText.textContent = `📲 App instalada: v${installed} • Comprobando...`;
+
+    try {
+      const info = await fetchLatestApkReleaseInfo();
+      if (info && info.tag && compareSemver(info.tag, installed) > 0) {
+        const dlHref = info.downloadUrl || "https://github.com/Dcosme011/Estas-muy-lejos/releases/latest/download/EstasMuyLejos.apk";
+        const latestEl = document.getElementById("apkLatestVersionText");
+        const subEl = document.getElementById("apkUpdateSubText");
+        const updLink = document.getElementById("apkUpdateLink");
+        if (latestEl) latestEl.textContent = info.tag;
+        if (subEl) subEl.textContent = `Tienes instalada la v${installed}. Actualiza para obtener las mejoras nativas.`;
+        if (updLink) updLink.href = dlHref;
+        if (banner) banner.classList.remove("hidden");
+
+        if (rowText) rowText.textContent = `📲 App instalada: v${installed} → Nueva ${info.tag}`;
+        if (settingsUpd) {
+          settingsUpd.href = dlHref;
+          settingsUpd.classList.remove("hidden");
+        }
+      } else {
+        if (banner) banner.classList.add("hidden");
+        if (rowText) rowText.textContent = `📲 App instalada: v${installed} • Al día ✓`;
+        if (settingsUpd) settingsUpd.classList.add("hidden");
+      }
+    } catch (_e) {
+      if (rowText) rowText.textContent = `📲 App instalada: v${installed}`;
+    }
+  }
+
   // --- EVENTOS ---
   function bindEvents() {
     // Formulario de desbloqueo
@@ -1975,33 +2048,35 @@
       showToast("Ajustes guardados 🌹");
     });
 
-    // Descargar APK (oculto si ya está corriendo dentro del APK nativo)
+    // Descarga y aviso de actualización de APK
+    const dismissApkBtn = document.getElementById("btnDismissApkUpdate");
+    if (dismissApkBtn) {
+      dismissApkBtn.addEventListener("click", () => {
+        document.getElementById("apkUpdateBanner")?.classList.add("hidden");
+      });
+    }
+
     const btnDownloadApp = document.getElementById("btnDownloadApp");
     if (btnDownloadApp) {
-      if (/EstasMuyLejosAPK\//i.test(navigator.userAgent || "")) {
+      if (getInstalledApkVersion()) {
         btnDownloadApp.classList.add("hidden");
       } else {
         btnDownloadApp.addEventListener("click", async () => {
           document.getElementById("downloadAppModal").classList.remove("hidden");
           const badgeEl = document.getElementById("apkVersionBadge");
-          if (badgeEl && app.repoCfg?.owner && app.repoCfg?.repo) {
-            try {
-              const relUrl = `https://api.github.com/repos/${app.repoCfg.owner}/${app.repoCfg.repo}/releases/latest`;
-              const res = await fetchWithTimeout(relUrl, { headers: { Accept: "application/vnd.github+json" } }, 6000);
-              if (res.ok) {
-                const rel = await res.json();
-                const apkAsset = (rel.assets || []).find((a) => /\.apk$/i.test(a.name || ""));
-                if (rel.tag_name) {
-                  const mb = apkAsset?.size ? ` • ${(apkAsset.size / (1024 * 1024)).toFixed(1)} MB` : "";
-                  badgeEl.textContent = `Android • ${rel.tag_name}${mb}`;
-                }
-                if (apkAsset?.browser_download_url) {
-                  document.getElementById("apkDownloadLink").href = apkAsset.browser_download_url;
-                }
+          try {
+            const info = await fetchLatestApkReleaseInfo();
+            if (info) {
+              if (badgeEl && info.tag) {
+                const mb = info.size ? ` • ${(info.size / (1024 * 1024)).toFixed(1)} MB` : "";
+                badgeEl.textContent = `Android • ${info.tag}${mb}`;
               }
-            } catch (_e) {
-              // Mantener enlace por defecto a releases/latest/download/EstasMuyLejos.apk
+              if (info.downloadUrl) {
+                document.getElementById("apkDownloadLink").href = info.downloadUrl;
+              }
             }
+          } catch (_e) {
+            // Mantener enlace por defecto a releases/latest/download/EstasMuyLejos.apk
           }
         });
       }
@@ -2025,6 +2100,7 @@
     loadDevicePrefs();
     renderAmbientPetals();
     bindEvents();
+    checkForApkUpdate();
 
     if (app.device.rememberedPin) {
       tryUnlockWithPin(app.device.rememberedPin, true);
