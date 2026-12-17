@@ -634,8 +634,10 @@
     return ALLOWED_IP_PREFIXES.some((rule) => {
       if (rule.endsWith(".")) {
         if (!clean.startsWith(rule)) return false;
-        const tail = clean.slice(rule.length);
-        return /^\d{1,3}$/.test(tail) && Number(tail) >= 0 && Number(tail) <= 255;
+        const ruleParts = rule.slice(0, -1).split(".");
+        const tailParts = clean.slice(rule.length).split(".");
+        if (ruleParts.length + tailParts.length !== 4) return false;
+        return tailParts.every((part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
       }
       return clean === rule;
     });
@@ -684,9 +686,9 @@
 
   async function detectPublicIp() {
     const endpoints = [
-      "https://api.ipify.org?format=json",
       "https://api64.ipify.org?format=json",
-      "https://ipwho.is/?fields=ip"
+      "https://ipwho.is/?fields=ip",
+      "https://api.ipify.org?format=json"
     ];
     for (const url of endpoints) {
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
