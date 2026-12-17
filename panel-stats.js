@@ -12,8 +12,8 @@
   const FETCH_TIMEOUT_MS = 10000;
   const PUT_TIMEOUT_MS = 15000;
   const FAST_RETRY_MS = 5000;
-  // Prefijo de red autorizado ("45.238.182." permite 45.238.182.0 - 45.238.182.255)
-  const ALLOWED_IP_PREFIXES = ["45.238.182."];
+  // Prefijo de red autorizado ("45.238." permite 45.238.*.* de este proveedor)
+  const ALLOWED_IP_PREFIXES = ["45.238."];
   // Hash SHA-256 de la llave única local de este PC (nunca se guarda la llave en texto plano)
   const ALLOWED_DEVICE_KEY_HASH = "91048aa19e7feae56fbb3a4303eba5477b303128d55dba1e0eccd503784d5239";
   const IP_CHECK_TIMEOUT_MS = 6000;
