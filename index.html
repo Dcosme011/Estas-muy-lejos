@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <!-- PÉTALOS SUAVES DE FONDO Y CAPA DE REACCIONES FLOTANTES -->
@@ -86,7 +86,10 @@
   <main id="appShell" class="app-shell hidden">
     <div id="neglectNotice" class="neglect-notice hidden" role="status" aria-live="polite">
       <span aria-hidden="true">💔</span>
-      <p>Sitio en decadencia :(.</p>
+      <div class="neglect-notice-copy">
+        <strong>Sitio en decadencia :(.</strong>
+        <span id="neglectNoticeSub" class="neglect-notice-sub">Solo una persona ha interactuado últimamente… este rincón necesita de los dos para volver a florecer.</span>
+      </div>
     </div>
 
     <div id="apkUpdateBanner" class="apk-update-banner hidden" role="status" aria-live="polite">
@@ -408,10 +411,16 @@
       </a>
 
       <ol class="apk-modal-steps">
-        <li>Toca <strong>Descargar APK para Android</strong> y espera a que termine.</li>
-        <li>Abre el archivo <strong>EstasMuyLejos.apk</strong> desde tus descargas.</li>
-        <li>Si Android lo solicita, activa <em>“Permitir desde esta fuente”</em> y presiona <strong>Instalar</strong>.</li>
+        <li>Toca <strong>Descargar APK para Android</strong>. Si el navegador muestra un aviso de archivo externo, confirma con <strong>Descargar de todos modos</strong>.</li>
+        <li>Cuando termine, abre la notificación de descarga o entra a tu carpeta <strong>Descargas</strong> y toca <strong>EstasMuyLejos.apk</strong>.</li>
+        <li>Si Android lo solicita, pulsa <strong>Ajustes</strong> y activa <em>“Permitir desde esta fuente”</em>, luego regresa y toca <strong>Instalar</strong>.</li>
+        <li>Si aparece una ventana de <strong>Google Play Protect</strong>, toca <strong>Más detalles</strong> y luego <strong>Instalar de todos modos</strong> (es normal en apps instaladas fuera de Play Store).</li>
+        <li>Al abrir la app, ingresa tu clave marcando <strong>Recordar</strong>, toca <strong>🔔 Avisos</strong> arriba a la derecha y activa <strong>⚡ Permitir batería sin restricciones</strong> para que las notificaciones lleguen a tiempo.</li>
       </ol>
+
+      <div class="apk-modal-tip">
+        💡 <strong>Actualizaciones automáticas:</strong> la app se actualiza sola desde la web (Web OTA) sin volver a instalarla. Si alguna vez hay una versión nueva del APK, la misma app te avisará arriba.
+      </div>
 
       <div style="display:flex;justify-content:flex-end;margin-top:14px;">
         <button type="button" class="btn-soft" data-close-modal="downloadAppModal">Cerrar</button>
@@ -424,6 +433,6 @@
 
   <script src="crypto-vault.js"></script>
   <script src="vault-config.js"></script>
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

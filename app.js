@@ -15,6 +15,7 @@
     whisper: "Contando cada día",
     startDate: "2026-12-11", // Hoy = Día 1
     lastActivityAt: "",
+    authorActivity: {},
     profiles: [],
     deletedProfiles: [],
     reactions: [],
@@ -112,6 +113,76 @@
       }
     }
     return latest;
+  }
+
+  function normalizeAuthorKey(name) {
+    return String(name || "").trim().toLowerCase();
+  }
+
+  function recordAuthorActivity(state, author, isoTime) {
+    const key = normalizeAuthorKey(author);
+    if (!key) return;
+    const nextIso = isoTime || new Date().toISOString();
+    const nextMs = Date.parse(nextIso) || 0;
+    if (!state.authorActivity || typeof state.authorActivity !== "object" || Array.isArray(state.authorActivity)) {
+      state.authorActivity = {};
+    }
+    const prevMs = Date.parse(state.authorActivity[key] || "") || 0;
+    if (nextMs >= prevMs) {
+      state.authorActivity[key] = new Date(nextMs).toISOString();
+    }
+  }
+
+  function computeMutualNeglect(state, nowMs = Date.now()) {
+    const byAuthor = new Map();
+    const touch = (author, isoOrMs) => {
+      const key = normalizeAuthorKey(author);
+      if (!key) return;
+      const ms = typeof isoOrMs === "number" ? isoOrMs : (Date.parse(isoOrMs || "") || 0);
+      if (!Number.isFinite(ms) || ms <= 0) return;
+      const prev = byAuthor.get(key) || 0;
+      if (ms > prev) byAuthor.set(key, ms);
+    };
+
+    if (state?.authorActivity && typeof state.authorActivity === "object" && !Array.isArray(state.authorActivity)) {
+      for (const [authorKey, iso] of Object.entries(state.authorActivity)) {
+        touch(authorKey, iso);
+      }
+    }
+    for (const r of (state?.reactions || [])) {
+      touch(r?.author, r?.createdAt);
+    }
+    for (const items of [state?.messages, state?.photos]) {
+      if (!Array.isArray(items)) continue;
+      for (const item of items) {
+        touch(item?.author, item?.createdAt);
+        const fallbackInterTs = Date.parse(item?.lastInteractionAt || "") || Date.parse(item?.createdAt || "") || 0;
+        if (Array.isArray(item?.replies)) {
+          for (const rep of item.replies) {
+            touch(rep?.author, rep?.createdAt);
+          }
+        }
+        if (item?.reactions && typeof item.reactions === "object" && !Array.isArray(item.reactions)) {
+          for (const authors of Object.values(item.reactions)) {
+            if (!Array.isArray(authors)) continue;
+            for (const author of authors) {
+              touch(author, fallbackInterTs);
+            }
+          }
+        }
+      }
+    }
+
+    const sortedTs = Array.from(byAuthor.values()).sort((a, b) => b - a);
+    const startTs = Date.parse(`${state?.startDate || DEFAULT_SHARED_STATE.startDate}T00:00:00`) || 0;
+    const mutualAnchor = sortedTs.length >= 2 ? sortedTs[1] : startTs;
+    const inactiveDays = mutualAnchor > 0
+      ? Math.floor(Math.max(0, nowMs - mutualAnchor) / 86400000)
+      : 0;
+    const recentAuthorsCount = sortedTs.filter((ts) => (nowMs - ts) < 2 * 86400000).length;
+    const level = inactiveDays >= 2 ? Math.min(4, inactiveDays - 1) : 0;
+
+    return { level, inactiveDays, recentAuthorsCount };
   }
 
   function formatFullDateSpanish(yyyyMmDd) {
@@ -504,6 +575,18 @@
       latestActivityTimestamp(remoteSt)
     ) || Date.parse(`${startDate}T00:00:00`) || 0;
 
+    const mergedAuthorActivity = {};
+    for (const src of [localSt.authorActivity, remoteSt.authorActivity]) {
+      if (!src || typeof src !== "object" || Array.isArray(src)) continue;
+      for (const [rawAuthor, iso] of Object.entries(src)) {
+        const key = normalizeAuthorKey(rawAuthor);
+        const ms = Date.parse(iso || "") || 0;
+        if (!key || ms <= 0) continue;
+        const prevMs = Date.parse(mergedAuthorActivity[key] || "") || 0;
+        if (ms > prevMs) mergedAuthorActivity[key] = new Date(ms).toISOString();
+      }
+    }
+
     return {
       title: remoteSt.title || localSt.title || DEFAULT_SHARED_STATE.title,
       whisper: remoteSt.whisper ?? localSt.whisper ?? DEFAULT_SHARED_STATE.whisper,
@@ -514,6 +597,7 @@
       messages: mergeById(localSt.messages, remoteSt.messages),
       photos: mergeById(localSt.photos, remoteSt.photos),
       lastActivityAt: activityTimestamp ? new Date(activityTimestamp).toISOString() : "",
+      authorActivity: mergedAuthorActivity,
       deletedIds: Array.from(deletedSet).slice(-250)
     };
   }
@@ -1326,17 +1410,17 @@
       return;
     }
 
-    const lastActivity = latestActivityTimestamp(app.shared)
-      || Date.parse(`${app.shared.startDate}T00:00:00`)
-      || 0;
-    const inactiveDays = lastActivity
-      ? Math.floor(Math.max(0, Date.now() - lastActivity) / 86400000)
-      : 0;
-    const level = inactiveDays >= 2 ? Math.min(4, inactiveDays - 1) : 0;
+    const { level, inactiveDays, recentAuthorsCount } = computeMutualNeglect(app.shared);
     if (level > 0) {
       document.body.dataset.neglectLevel = String(level);
     } else {
       document.body.removeAttribute("data-neglect-level");
+    }
+    const subEl = document.getElementById("neglectNoticeSub");
+    if (subEl && level > 0) {
+      subEl.textContent = recentAuthorsCount === 1
+        ? "Solo una persona ha interactuado últimamente… este rincón necesita de los dos para volver a florecer."
+        : `Llevan ${inactiveDays} días sin encontrarse aquí… este rincón se está apagando.`;
     }
     notice.classList.toggle("hidden", level === 0);
   }
@@ -1653,6 +1737,7 @@
         const ok = await mutateSharedState((st) => {
           st.reactions = [newReaction, ...(st.reactions || [])].slice(0, 60);
           st.lastActivityAt = newReaction.createdAt;
+          recordAuthorActivity(st, author, newReaction.createdAt);
           return st;
         }, `Cariño ${emoji}`);
 
@@ -1700,6 +1785,7 @@
         const ok = await mutateSharedState((st) => {
           st.messages = [newMsg, ...(st.messages || [])];
           st.lastActivityAt = newMsg.createdAt;
+          recordAuthorActivity(st, author, newMsg.createdAt);
           return st;
         }, "Nuevo mensaje");
 
@@ -1748,6 +1834,7 @@
           rxMap[emoji] = [...curAuthors, author];
           target.lastInteractionAt = nowIso;
           st.lastActivityAt = nowIso;
+          recordAuthorActivity(st, author, nowIso);
           added = true;
         }
 
@@ -1786,6 +1873,7 @@
         target.replies = nextReplies;
         target.lastInteractionAt = nowIso;
         st.lastActivityAt = nowIso;
+        recordAuthorActivity(st, author, nowIso);
         return st;
       }, "Responder");
 
@@ -1969,6 +2057,7 @@
           const ok = await mutateSharedState((st) => {
             st.photos = [meta, ...(st.photos || [])];
             st.lastActivityAt = meta.createdAt;
+            recordAuthorActivity(st, author, meta.createdAt);
             return st;
           }, "Registrar foto en álbum");
 

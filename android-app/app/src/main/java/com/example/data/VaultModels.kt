@@ -427,10 +427,42 @@ object VaultStateUtils {
         state: SharedVaultState,
         nowMs: Long = System.currentTimeMillis()
     ): Int {
-        val lastActivity = latestActivityTimestamp(state).takeIf { it > 0L }
-            ?: parseLocalDateMidnight(state.startDate)
-        if (lastActivity <= 0L) return 0
-        val diffMs = max(0L, nowMs - lastActivity)
+        val byAuthor = LinkedHashMap<String, Long>()
+        fun touch(author: String?, ms: Long) {
+            val key = author?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            if (key.isEmpty() || ms <= 0L) return
+            val prev = byAuthor[key] ?: 0L
+            if (ms > prev) byAuthor[key] = ms
+        }
+        for (r in state.reactions) {
+            touch(r.author, parseIsoMillis(r.createdAt))
+        }
+        for (m in state.messages) {
+            val createdMs = parseIsoMillis(m.createdAt)
+            val interMs = parseIsoMillis(m.lastInteractionAt).takeIf { it > 0L } ?: createdMs
+            touch(m.author, createdMs)
+            for (rep in m.replies) {
+                touch(rep.author, parseIsoMillis(rep.createdAt))
+            }
+            for ((_, authors) in m.reactions) {
+                for (a in authors) touch(a, interMs)
+            }
+        }
+        for (p in state.photos) {
+            val createdMs = parseIsoMillis(p.createdAt)
+            val interMs = parseIsoMillis(p.lastInteractionAt).takeIf { it > 0L } ?: createdMs
+            touch(p.author, createdMs)
+            for (rep in p.replies) {
+                touch(rep.author, parseIsoMillis(rep.createdAt))
+            }
+            for ((_, authors) in p.reactions) {
+                for (a in authors) touch(a, interMs)
+            }
+        }
+        val sortedTs = byAuthor.values.sortedDescending()
+        val anchor = if (sortedTs.size >= 2) sortedTs[1] else parseLocalDateMidnight(state.startDate)
+        if (anchor <= 0L) return 0
+        val diffMs = max(0L, nowMs - anchor)
         return (diffMs / 86_400_000L).toInt()
     }
 
