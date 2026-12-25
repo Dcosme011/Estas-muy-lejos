@@ -15,6 +15,7 @@
     whisper: "Contando cada día",
     startDate: "2026-12-11", // Hoy = Día 1
     lastActivityAt: "",
+    reopenedAt: "",
     authorActivity: {},
     profiles: [],
     deletedProfiles: [],
@@ -175,14 +176,17 @@
 
     const sortedTs = Array.from(byAuthor.values()).sort((a, b) => b - a);
     const startTs = Date.parse(`${state?.startDate || DEFAULT_SHARED_STATE.startDate}T00:00:00`) || 0;
-    const mutualAnchor = sortedTs.length >= 2 ? sortedTs[1] : startTs;
-    const inactiveDays = mutualAnchor > 0
-      ? Math.floor(Math.max(0, nowMs - mutualAnchor) / 86400000)
+    const baseAnchor = sortedTs.length >= 2 ? sortedTs[1] : startTs;
+    const reopenedMs = Date.parse(state?.reopenedAt || "") || 0;
+    const effectiveAnchor = Math.max(baseAnchor, reopenedMs);
+    const inactiveDays = effectiveAnchor > 0
+      ? Math.floor(Math.max(0, nowMs - effectiveAnchor) / 86400000)
       : 0;
     const recentAuthorsCount = sortedTs.filter((ts) => (nowMs - ts) < 2 * 86400000).length;
+    const isClosed = inactiveDays >= 5;
     const level = inactiveDays >= 2 ? Math.min(4, inactiveDays - 1) : 0;
 
-    return { level, inactiveDays, recentAuthorsCount };
+    return { level, inactiveDays, recentAuthorsCount, isClosed };
   }
 
   function formatFullDateSpanish(yyyyMmDd) {
@@ -587,6 +591,11 @@
       }
     }
 
+    const reopenedMs = Math.max(
+      Date.parse(localSt.reopenedAt || "") || 0,
+      Date.parse(remoteSt.reopenedAt || "") || 0
+    );
+
     return {
       title: remoteSt.title || localSt.title || DEFAULT_SHARED_STATE.title,
       whisper: remoteSt.whisper ?? localSt.whisper ?? DEFAULT_SHARED_STATE.whisper,
@@ -597,6 +606,7 @@
       messages: mergeById(localSt.messages, remoteSt.messages),
       photos: mergeById(localSt.photos, remoteSt.photos),
       lastActivityAt: activityTimestamp ? new Date(activityTimestamp).toISOString() : "",
+      reopenedAt: reopenedMs > 0 ? new Date(reopenedMs).toISOString() : "",
       authorActivity: mergedAuthorActivity,
       deletedIds: Array.from(deletedSet).slice(-250)
     };
@@ -1403,14 +1413,38 @@
 
   function updateNeglectTheme() {
     const notice = document.getElementById("neglectNotice");
+    const closedScreen = document.getElementById("closedScreen");
+    const appShell = document.getElementById("appShell");
     if (!notice) return;
     if (!app.unlocked || !app.hasLoadedSharedState) {
       document.body.removeAttribute("data-neglect-level");
       notice.classList.add("hidden");
+      if (closedScreen) closedScreen.classList.add("hidden");
       return;
     }
 
-    const { level, inactiveDays, recentAuthorsCount } = computeMutualNeglect(app.shared);
+    const { level, inactiveDays, recentAuthorsCount, isClosed } = computeMutualNeglect(app.shared);
+
+    if (isClosed) {
+      document.body.dataset.neglectLevel = "4";
+      notice.classList.add("hidden");
+      if (appShell) appShell.classList.add("hidden");
+      for (const mId of ["identityModal", "settingsModal", "lightboxModal", "downloadAppModal"]) {
+        document.getElementById(mId)?.classList.add("hidden");
+      }
+      const reasonEl = document.getElementById("closedReasonText");
+      if (reasonEl) {
+        reasonEl.textContent = recentAuthorsCount === 1
+          ? `Pasaron ${inactiveDays} días en los que solo una persona intentó mantener esto vivo. Un lugar de dos no puede sostenerse con la mitad del esfuerzo.`
+          : `Pasaron ${inactiveDays} días sin que ninguno volviera a encontrarse aquí. Cuando el silencio dura tanto, este lugar deja de tener sentido.`;
+      }
+      if (closedScreen) closedScreen.classList.remove("hidden");
+      return;
+    }
+
+    if (closedScreen) closedScreen.classList.add("hidden");
+    if (appShell) appShell.classList.remove("hidden");
+
     if (level > 0) {
       document.body.dataset.neglectLevel = String(level);
     } else {
@@ -1533,7 +1567,7 @@
       const savedProfiles = app.shared.profiles || [];
       const hasSavedAuthor = app.device.authorName
         && savedProfiles.some((name) => name.toLowerCase() === app.device.authorName.trim().toLowerCase());
-      if (!hasSavedAuthor) {
+      if (!hasSavedAuthor && !computeMutualNeglect(app.shared).isClosed) {
         openIdentityModal(null);
       }
 
@@ -1635,9 +1669,10 @@
       tryUnlockWithPin(pin, remember);
     });
 
-    // Bloquear manualmente
-    document.getElementById("btnLockNow").addEventListener("click", () => {
+    // Bloquear manualmente (disponible desde barra superior y pantalla de cierre)
+    function lockSessionNow() {
       app.unlocked = false;
+      app.hasLoadedSharedState = false;
       app.keyPair = null;
       app.repoCfg = null;
       app.device.rememberedPin = "";
@@ -1649,8 +1684,35 @@
       updateNeglectTheme();
       document.getElementById("pinInput").value = "";
       document.getElementById("appShell").classList.add("hidden");
+      document.getElementById("closedScreen")?.classList.add("hidden");
       document.getElementById("lockScreen").classList.remove("hidden");
-    });
+    }
+
+    document.getElementById("btnLockNow").addEventListener("click", lockSessionNow);
+    const btnClosedLock = document.getElementById("btnClosedLock");
+    if (btnClosedLock) btnClosedLock.addEventListener("click", lockSessionNow);
+
+    // Reapertura discreta cuando ambos o uno decide volver a intentarlo
+    const btnReopenVault = document.getElementById("btnReopenVault");
+    if (btnReopenVault) {
+      btnReopenVault.addEventListener("click", async () => {
+        if (!confirm("¿Seguro que quieren volver a abrir este rincón? Todos los mensajes, cariños y fotos siguen intactos.")) {
+          return;
+        }
+        btnReopenVault.disabled = true;
+        const nowIso = new Date().toISOString();
+        const ok = await mutateSharedState((st) => {
+          st.reopenedAt = nowIso;
+          st.lastActivityAt = nowIso;
+          return st;
+        }, "Reabrir rincón");
+        btnReopenVault.disabled = false;
+        if (ok) {
+          showToast("Rincón reabierto 🌹");
+          reportTelemetry("reopen", "Reabrió el rincón");
+        }
+      });
+    }
 
     // Sincronizar ahora + al volver a abrir el celular
     document.getElementById("btnSyncNow").addEventListener("click", () => fetchRemoteState(true));

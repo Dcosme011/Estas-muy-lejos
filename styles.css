@@ -1862,8 +1862,119 @@ body[data-neglect-level="4"] .polaroid-frame img {
   }
 }
 
+/* PANTALLA DE CIERRE TRAS 5+ DÍAS SIN INTERACCIÓN MUTUA */
+.closed-screen {
+  position: relative;
+  z-index: 10;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 18px;
+}
+
+.closed-card {
+  width: 100%;
+  max-width: 440px;
+  text-align: center;
+  padding: 40px 28px 32px;
+  border-radius: var(--radius-lg);
+  background: rgba(34, 30, 41, 0.94);
+  border: 1px solid rgba(130, 114, 138, 0.38);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(8px);
+}
+
+.closed-emblem {
+  font-size: 52px;
+  line-height: 1;
+  margin-bottom: 14px;
+  filter: grayscale(0.45) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.4));
+}
+
+.closed-title {
+  margin: 0 0 12px;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #e6e0ea;
+}
+
+.closed-desc {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #bfb5c7;
+}
+
+.closed-memory-note {
+  margin: 0 0 24px;
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(152, 141, 161, 0.22);
+  font-size: 12.2px;
+  line-height: 1.45;
+  color: #9e93a8;
+}
+
+.closed-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-reopen-subtle {
+  appearance: none;
+  border: 1px solid rgba(183, 154, 176, 0.38);
+  background: rgba(92, 74, 92, 0.32);
+  color: #d7c0d1;
+  font-size: 12.8px;
+  font-weight: 600;
+  padding: 10px 20px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.btn-reopen-subtle:hover {
+  background: rgba(130, 102, 128, 0.48);
+  border-color: rgba(215, 192, 209, 0.65);
+  color: #f3edf4;
+}
+
+.btn-reopen-subtle:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.btn-closed-lock {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #8f8498;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 6px 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.btn-closed-lock:hover {
+  color: #bfb5c7;
+}
+
 @media (max-width: 360px) {
   .emoji-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .closed-card {
+    padding: 32px 18px 26px;
+  }
+  .closed-title {
+    font-size: 27px;
   }
 }

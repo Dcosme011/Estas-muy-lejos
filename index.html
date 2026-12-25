@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 <body>
   <!-- PÉTALOS SUAVES DE FONDO Y CAPA DE REACCIONES FLOTANTES -->
@@ -79,6 +79,28 @@
 
         <div id="lockError" class="lock-error"></div>
       </form>
+    </div>
+  </section>
+
+  <!-- PANTALLA DE CIERRE TRAS 5+ DÍAS SIN INTERACCIÓN MUTUA -->
+  <section id="closedScreen" class="closed-screen hidden" role="region" aria-live="polite">
+    <div class="closed-card">
+      <div class="closed-emblem" aria-hidden="true">🥀</div>
+      <h1 class="closed-title">Este rincón cerró sus puertas</h1>
+      <p id="closedReasonText" class="closed-desc">
+        Pasaron varios días sin interacción mutua. Cuando el silencio dura tanto, este lugar deja de tener sentido.
+      </p>
+      <p class="closed-memory-note">
+        Todos los mensajes, cariños y fotos siguen guardados de forma privada — no se borró nada.
+      </p>
+      <div class="closed-actions">
+        <button id="btnReopenVault" type="button" class="btn-reopen-subtle">
+          Volver a intentarlo (reabrir)
+        </button>
+        <button id="btnClosedLock" type="button" class="btn-closed-lock">
+          Cerrar sesión
+        </button>
+      </div>
     </div>
   </section>
 
@@ -433,6 +455,6 @@
 
   <script src="crypto-vault.js"></script>
   <script src="vault-config.js"></script>
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

@@ -86,6 +86,7 @@ data class SharedVaultState(
     val whisper: String = DEFAULT_WHISPER,
     val startDate: String = DEFAULT_START_DATE,
     val lastActivityAt: String = "",
+    val reopenedAt: String = "",
     val profiles: List<String> = emptyList(),
     val deletedProfiles: List<String> = emptyList(),
     val reactions: List<ReactionItem> = emptyList(),
@@ -99,6 +100,7 @@ data class SharedVaultState(
         obj.put("whisper", whisper)
         obj.put("startDate", startDate)
         obj.put("lastActivityAt", lastActivityAt)
+        if (reopenedAt.isNotBlank()) obj.put("reopenedAt", reopenedAt)
         obj.put("profiles", JSONArray(profiles))
         obj.put("deletedProfiles", JSONArray(deletedProfiles))
 
@@ -285,6 +287,7 @@ data class SharedVaultState(
                 whisper = if (obj.has("whisper")) obj.optString("whisper", DEFAULT_WHISPER) else DEFAULT_WHISPER,
                 startDate = obj.optString("startDate", DEFAULT_START_DATE).ifBlank { DEFAULT_START_DATE },
                 lastActivityAt = obj.optString("lastActivityAt", ""),
+                reopenedAt = obj.optString("reopenedAt", ""),
                 profiles = profiles,
                 deletedProfiles = deletedProfiles,
                 reactions = reactions,
@@ -460,7 +463,8 @@ object VaultStateUtils {
             }
         }
         val sortedTs = byAuthor.values.sortedDescending()
-        val anchor = if (sortedTs.size >= 2) sortedTs[1] else parseLocalDateMidnight(state.startDate)
+        val baseAnchor = if (sortedTs.size >= 2) sortedTs[1] else parseLocalDateMidnight(state.startDate)
+        val anchor = max(baseAnchor, parseIsoMillis(state.reopenedAt))
         if (anchor <= 0L) return 0
         val diffMs = max(0L, nowMs - anchor)
         return (diffMs / 86_400_000L).toInt()
@@ -663,11 +667,17 @@ object VaultStateUtils {
             latestActivityTimestamp(remote)
         ).takeIf { it > 0L } ?: parseLocalDateMidnight(startDate)
 
+        val reopenedTs = max(
+            parseIsoMillis(local.reopenedAt),
+            parseIsoMillis(remote.reopenedAt)
+        )
+
         return SharedVaultState(
             title = remote.title.ifBlank { local.title.ifBlank { SharedVaultState.DEFAULT_TITLE } },
             whisper = remote.whisper.ifEmpty { local.whisper },
             startDate = startDate,
             lastActivityAt = if (activityTs > 0L) formatIsoUtc(activityTs) else "",
+            reopenedAt = if (reopenedTs > 0L) formatIsoUtc(reopenedTs) else "",
             profiles = profMap.values.toList(),
             deletedProfiles = deletedProfSet.toList().takeLast(100),
             reactions = mergedReactions,
