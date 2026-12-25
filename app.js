@@ -1452,9 +1452,7 @@
     }
     const subEl = document.getElementById("neglectNoticeSub");
     if (subEl && level > 0) {
-      subEl.textContent = recentAuthorsCount === 1
-        ? "Solo una persona ha interactuado últimamente… este rincón necesita de los dos para volver a florecer."
-        : `Llevan ${inactiveDays} días sin encontrarse aquí… este rincón se está apagando.`;
+      subEl.textContent = "Este rincón necesita de los dos para volver a florecer.";
     }
     notice.classList.toggle("hidden", level === 0);
   }
