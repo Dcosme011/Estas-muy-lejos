@@ -1435,7 +1435,7 @@
       const reasonEl = document.getElementById("closedReasonText");
       if (reasonEl) {
         reasonEl.textContent = recentAuthorsCount === 1
-          ? `Pasaron ${inactiveDays} días en los que solo una persona intentó mantener esto vivo. Un lugar de dos no puede sostenerse con la mitad del esfuerzo.`
+          ? "Tal vez fue una mala idea o una idea precipitada"
           : `Pasaron ${inactiveDays} días sin que ninguno volviera a encontrarse aquí. Cuando el silencio dura tanto, este lugar deja de tener sentido.`;
       }
       if (closedScreen) closedScreen.classList.remove("hidden");
