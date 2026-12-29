@@ -87,6 +87,7 @@ data class SharedVaultState(
     val startDate: String = DEFAULT_START_DATE,
     val lastActivityAt: String = "",
     val reopenedAt: String = "",
+    val controlsJson: String = "",
     val profiles: List<String> = emptyList(),
     val deletedProfiles: List<String> = emptyList(),
     val reactions: List<ReactionItem> = emptyList(),
@@ -101,6 +102,12 @@ data class SharedVaultState(
         obj.put("startDate", startDate)
         obj.put("lastActivityAt", lastActivityAt)
         if (reopenedAt.isNotBlank()) obj.put("reopenedAt", reopenedAt)
+        if (controlsJson.isNotBlank()) {
+            try {
+                obj.put("controls", JSONObject(controlsJson))
+            } catch (_: Exception) {
+            }
+        }
         obj.put("profiles", JSONArray(profiles))
         obj.put("deletedProfiles", JSONArray(deletedProfiles))
 
@@ -288,6 +295,7 @@ data class SharedVaultState(
                 startDate = obj.optString("startDate", DEFAULT_START_DATE).ifBlank { DEFAULT_START_DATE },
                 lastActivityAt = obj.optString("lastActivityAt", ""),
                 reopenedAt = obj.optString("reopenedAt", ""),
+                controlsJson = obj.optJSONObject("controls")?.toString() ?: "",
                 profiles = profiles,
                 deletedProfiles = deletedProfiles,
                 reactions = reactions,
@@ -672,12 +680,26 @@ object VaultStateUtils {
             parseIsoMillis(remote.reopenedAt)
         )
 
+        val localCtrlMs = try {
+            if (local.controlsJson.isNotBlank()) parseIsoMillis(JSONObject(local.controlsJson).optString("updatedAt", "")) else 0L
+        } catch (_: Exception) { 0L }
+        val remoteCtrlMs = try {
+            if (remote.controlsJson.isNotBlank()) parseIsoMillis(JSONObject(remote.controlsJson).optString("updatedAt", "")) else 0L
+        } catch (_: Exception) { 0L }
+        val mergedControlsJson = when {
+            remote.controlsJson.isBlank() -> local.controlsJson
+            local.controlsJson.isBlank() -> remote.controlsJson
+            remoteCtrlMs >= localCtrlMs -> remote.controlsJson
+            else -> local.controlsJson
+        }
+
         return SharedVaultState(
             title = remote.title.ifBlank { local.title.ifBlank { SharedVaultState.DEFAULT_TITLE } },
             whisper = remote.whisper.ifEmpty { local.whisper },
             startDate = startDate,
             lastActivityAt = if (activityTs > 0L) formatIsoUtc(activityTs) else "",
             reopenedAt = if (reopenedTs > 0L) formatIsoUtc(reopenedTs) else "",
+            controlsJson = mergedControlsJson,
             profiles = profMap.values.toList(),
             deletedProfiles = deletedProfSet.toList().takeLast(100),
             reactions = mergedReactions,

@@ -16,6 +16,12 @@
     startDate: "2026-12-11", // Hoy = Día 1
     lastActivityAt: "",
     reopenedAt: "",
+    controls: {
+      darkeningEnabled: true,
+      autoCloseEnabled: false,
+      forcedState: "auto",
+      updatedAt: ""
+    },
     authorActivity: {},
     profiles: [],
     deletedProfiles: [],
@@ -134,6 +140,17 @@
     }
   }
 
+  function normalizeControls(raw) {
+    const validForced = new Set(["auto", "0", "1", "2", "3", "closed"]);
+    const rawForced = String(raw?.forcedState ?? "auto").trim();
+    return {
+      darkeningEnabled: typeof raw?.darkeningEnabled === "boolean" ? raw.darkeningEnabled : true,
+      autoCloseEnabled: typeof raw?.autoCloseEnabled === "boolean" ? raw.autoCloseEnabled : false,
+      forcedState: validForced.has(rawForced) ? rawForced : "auto",
+      updatedAt: typeof raw?.updatedAt === "string" ? raw.updatedAt : ""
+    };
+  }
+
   function computeMutualNeglect(state, nowMs = Date.now()) {
     const byAuthor = new Map();
     const touch = (author, isoOrMs) => {
@@ -183,10 +200,28 @@
       ? Math.floor(Math.max(0, nowMs - effectiveAnchor) / 86400000)
       : 0;
     const recentAuthorsCount = sortedTs.filter((ts) => (nowMs - ts) < 2 * 86400000).length;
-    const isClosed = inactiveDays >= 5;
-    const level = inactiveDays >= 2 ? Math.min(4, inactiveDays - 1) : 0;
+    const controls = normalizeControls(state?.controls);
+    let isClosed = false;
+    let level = 0;
+    let isForced = false;
 
-    return { level, inactiveDays, recentAuthorsCount, isClosed };
+    if (controls.forcedState !== "auto") {
+      isForced = true;
+      if (controls.forcedState === "closed") {
+        isClosed = true;
+        level = 4;
+      } else {
+        isClosed = false;
+        level = Number(controls.forcedState) || 0;
+      }
+    } else {
+      isClosed = controls.autoCloseEnabled && inactiveDays >= 5;
+      level = isClosed
+        ? 4
+        : (controls.darkeningEnabled && inactiveDays >= 2 ? Math.min(4, inactiveDays - 1) : 0);
+    }
+
+    return { level, inactiveDays, recentAuthorsCount, isClosed, isForced, controls };
   }
 
   function formatFullDateSpanish(yyyyMmDd) {
@@ -596,6 +631,12 @@
       Date.parse(remoteSt.reopenedAt || "") || 0
     );
 
+    const localCtrlMs = Date.parse(localSt.controls?.updatedAt || "") || 0;
+    const remoteCtrlMs = Date.parse(remoteSt.controls?.updatedAt || "") || 0;
+    const mergedControls = remoteCtrlMs >= localCtrlMs
+      ? normalizeControls(remoteSt.controls || localSt.controls)
+      : normalizeControls(localSt.controls);
+
     return {
       title: remoteSt.title || localSt.title || DEFAULT_SHARED_STATE.title,
       whisper: remoteSt.whisper ?? localSt.whisper ?? DEFAULT_SHARED_STATE.whisper,
@@ -607,6 +648,7 @@
       photos: mergeById(localSt.photos, remoteSt.photos),
       lastActivityAt: activityTimestamp ? new Date(activityTimestamp).toISOString() : "",
       reopenedAt: reopenedMs > 0 ? new Date(reopenedMs).toISOString() : "",
+      controls: mergedControls,
       authorActivity: mergedAuthorActivity,
       deletedIds: Array.from(deletedSet).slice(-250)
     };
@@ -1436,7 +1478,7 @@
       if (reasonEl) {
         reasonEl.textContent = recentAuthorsCount === 1
           ? "Tal vez fue una mala idea o una idea precipitada"
-          : `Pasaron ${inactiveDays} días sin que ninguno volviera a encontrarse aquí. Cuando el silencio dura tanto, este lugar deja de tener sentido.`;
+          : `Pasaron ${Math.max(inactiveDays, 5)} días sin que ninguno volviera a encontrarse aquí. Cuando el silencio dura tanto, este lugar deja de tener sentido.`;
       }
       if (closedScreen) closedScreen.classList.remove("hidden");
       return;
@@ -1702,6 +1744,10 @@
         const ok = await mutateSharedState((st) => {
           st.reopenedAt = nowIso;
           st.lastActivityAt = nowIso;
+          const curCtrl = normalizeControls(st.controls);
+          if (curCtrl.forcedState === "closed") {
+            st.controls = { ...curCtrl, forcedState: "auto", updatedAt: nowIso };
+          }
           return st;
         }, "Reabrir rincón");
         btnReopenVault.disabled = false;
